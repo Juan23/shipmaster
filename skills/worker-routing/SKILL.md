@@ -50,7 +50,6 @@ Run each one in its own worktree, as a background command, one writer per set of
 - Always pass the full model name with its effort, so the row's tier stays true if agy's default changes.
 - Wrap the agy call in `perl -e 'alarm shift; exec @ARGV' 1800` for a hard 30-minute limit. Headless agy runs only commands on `permissions.allow` in `~/.gemini/antigravity-cli/settings.json` and one refusal ends its run with no output. A repo script called by its path is refused: tell it to run `bash <script>` or `node <script>`.
 - agy's own safety check refuses two more command shapes even when the command is on the allow list (tested 2026-11-21). Put both lines in every agy brief: "Never use `find -exec`: list the files first, then run the next command on them, or use `rg`." and "Never write the words pkill, killall or kill in a command, not even as search text: read the files with your file tool to find them." Pipes, `&&` and loops run. Neon also refused `rm`, commands in parentheses and inline scripts (2026-11-21), so add: "Never use rm: use `git rm`. Never put commands in parentheses. Never use `node -e`, `python -c`, `ruby -e` or any inline script. Keep each command on one line."
-- Before an agy run, check that `claude-orchestrator status` is off. When it is on, agy hands the work to Claude Opus: record that row's model as opus with a note, and never switch the toggle yourself.
 - A run whose JSON has `denied_actions` ended on a refusal. Read the refused command with `grep -o 'user denied permission to run command:\\n.*' ~/.gemini/antigravity-cli/brain/<conversation_id>/.system_generated/logs/transcript_full.jsonl | sed 's/\\nDo not attempt.*//'`, record the row with `blocker: env`, and rerun the same tier once with that command shape banned in the brief. If that rerun is refused too, route `--after <that tier>`.
 - Ktok: agy's `usage.total_tokens`, in thousands.
 - Fail fast: ping the routed model before real work: `agy -p "Run the shell command echo pong and reply with just its output" --model <the routed model> --mode accept-edits --print-timeout 60s < /dev/null` must print `pong`.
@@ -69,7 +68,7 @@ When a worker returns `partial`/`fail` with `blocker: model`, self-declines on s
 After **each** worker finishes, append its row before acting on the result:
 
 ```bash
-python3 ~/.claude/skills/worker-routing/perf.py add --model hydrogen --effort high --type coding --platform none --task "#88 capacity copy fix" --complexity 3 --outcome pass --blocker none --attempts 0 --interventions 0 --ktok 194 --note "one line: what happened and why"
+python3 ~/.claude/skills/worker-routing/perf.py add --model neon --effort medium --type coding --platform none --task "#88 capacity copy fix" --complexity 3 --outcome pass --blocker none --attempts 0 --interventions 0 --ktok 194 --note "one line: what happened and why"
 ```
 
 - `ktok`: exact `subagent_tokens` from the task-notification `<usage>`, in thousands.

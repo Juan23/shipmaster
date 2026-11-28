@@ -110,7 +110,7 @@ def ladder_for(a, tried):
     haiku = [HAIKU] if haiku_ok(t, c) else []
     if t in ("coding", "cleanup", "audit"):
         return agy + haiku + OPUS
-    neon = [] if "neon-medium" in tried or t in CLAUDE_ONLY else ["neon-medium"]
+    neon = [] if t in CLAUDE_ONLY else [x for x in AGY[:1] if x not in tried]
     return haiku + neon + ["sonnet-high"] + OPUS
 
 

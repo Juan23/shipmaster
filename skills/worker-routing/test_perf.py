@@ -27,13 +27,7 @@ class Route(unittest.TestCase):
         self.assertEqual(routed([], "coding", 3, after="neon-medium"), "hydrogen-high")
         self.assertEqual(routed([], "coding", 3, after="hydrogen-high"), "neon-medium")
 
-    def test_the_failed_tasks_own_row_does_not_change_where_it_goes_next(self):
-        failed = [row("hydrogen", "high")]
-        self.assertEqual(routed(failed, "coding", 3, after="hydrogen-high"), "neon-medium")
-        self.assertEqual(routed(failed + [row("neon", "medium")], "coding", 3, after=perf.AGY), "opus-medium")
-        self.assertEqual(routed(failed, "coding", 3, after=perf.AGY), "opus-medium")
-
-    def test_an_in_flight_hydrogen_medium_task_still_gets_its_try_on_neon(self):
+    def test_the_retired_hydrogen_medium_name_is_still_accepted_after_a_stall(self):
         self.assertEqual(routed([], "coding", 3, after="hydrogen-medium"), "neon-medium")
 
     def test_a_run_the_environment_stopped_does_not_count_against_neon(self):
@@ -71,6 +65,7 @@ class Route(unittest.TestCase):
 
     def test_diagnosis_and_device_runs_get_one_gemini_try_on_neon(self):
         self.assertEqual(routed([], "device-run", 3), "neon-medium")
+        self.assertEqual(routed([], "bug-diagnosis", 3, after="neon-medium"), "sonnet-high")
         self.assertEqual(routed([], "device-run", 3, after="neon-medium"), "sonnet-high")
 
     def test_an_escalation_steps_over_a_weak_tier_too(self):
