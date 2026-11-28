@@ -82,7 +82,7 @@ def stats(rows, a):
             print(f"  {t:34}{len(v):>3} reworks, {sum(r['cycles'] for r in v)} rebuild/retest cycles, {sum(r.get('wall_min') or 0 for r in v):.0f} min")
 
 
-AGY = ["hydrogen-high", "neon-medium"]  # the trial pair (owner, 2026-11-21): route puts the one with fewer rows first
+AGY = ["neon-medium", "hydrogen-high"]  # owner, 2026-11-28: Neon is the default, Hydrogen the second Gemini try
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
 DEEPSEEK, HAIKU = "deepseek-high", "haiku-medium"
 TIERS = [DEEPSEEK] + AGY + [HAIKU, "sonnet-high"] + OPUS  # cheapest first; places an --after tier that is not on the task's ladder
@@ -101,18 +101,17 @@ def row_tier(r):
     return f"{r['model'].split('-')[0]}-{r['effort']}"
 
 
-def ladder_for(rows, a, tried):
+def ladder_for(a, tried):
     """The tiers for a task, cheapest first, without the agy tiers it already tried: Opus where a mistake costs a test cycle, agy where local tests prove the work."""
     t, c = a.type, a.complexity
     if t in HARNESS or (t == "coding" and (a.cycle or c >= HARD_COMPLEXITY)):
         return OPUS
-    same = lambda r, x: r["type"] == t and r.get("blocker") != "env" and bucket(r) == bucket({"complexity": c}) and row_tier(r) == x
-    agy = [x for x in sorted(AGY, key=lambda x: sum(same(r, x) for r in rows)) if x not in tried]  # a failed run's own row re-sorts the pair, so a tried tier leaves by name
+    agy = [x for x in AGY if x not in tried]
     haiku = [HAIKU] if haiku_ok(t, c) else []
     if t in ("coding", "cleanup", "audit"):
         return agy + haiku + OPUS
-    hydrogen = [] if "hydrogen-high" in tried or t in CLAUDE_ONLY else ["hydrogen-high"]  # Neon is on trial for building and audits only
-    return haiku + hydrogen + ["sonnet-high"] + OPUS
+    neon = [] if t in CLAUDE_ONLY else [x for x in AGY[:1] if x not in tried]
+    return haiku + neon + ["sonnet-high"] + OPUS
 
 
 def cx(s):
@@ -141,7 +140,7 @@ def route(rows, a):
     rows, reworked = split(rows)
     stalled = [tier(x) for x in a.after or []]
     tried = [RETIRED.get(x, x) for x in stalled]
-    ladder = ladder_for(rows, a, tried)
+    ladder = ladder_for(a, tried)
     ev = collections.defaultdict(list)
     for r in rows:
         t = row_tier(r)

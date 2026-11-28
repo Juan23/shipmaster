@@ -16,30 +16,23 @@ def row(model, effort, type_="coding", c=3):
 
 
 class Route(unittest.TestCase):
-    def test_local_test_building_and_audits_start_on_agy(self):
+    def test_local_test_building_and_audits_start_on_neon(self):
         for type_, c in (("coding", 2), ("coding", 4), ("cleanup", 3), ("audit", 3)):
-            self.assertEqual(routed([], type_, c), "hydrogen-high")
+            self.assertEqual(routed([], type_, c), "neon-medium")
 
-    def test_the_agy_trial_gives_the_next_task_to_the_model_with_fewer_rows_at_that_complexity(self):
-        self.assertEqual(routed([row("hydrogen", "high")], "coding", 3), "neon-medium")
-        self.assertEqual(routed([row("hydrogen", "high", c=2)], "coding", 4), "hydrogen-high")
+    def test_neon_stays_the_default_however_many_rows_it_has(self):
+        self.assertEqual(routed([row("neon", "medium")] * 3, "coding", 3), "neon-medium")
 
     def test_a_failed_agy_task_gets_one_try_on_the_other_agy_model(self):
+        self.assertEqual(routed([], "coding", 3, after="neon-medium"), "hydrogen-high")
         self.assertEqual(routed([], "coding", 3, after="hydrogen-high"), "neon-medium")
-        self.assertEqual(routed([row("hydrogen", "high")], "coding", 3, after="neon-medium"), "hydrogen-high")
 
-    def test_the_failed_tasks_own_row_does_not_change_where_it_goes_next(self):
-        failed = [row("hydrogen", "high")]
-        self.assertEqual(routed(failed, "coding", 3, after="hydrogen-high"), "neon-medium")
-        self.assertEqual(routed(failed + [row("neon", "medium")], "coding", 3, after=perf.AGY), "opus-medium")
-        self.assertEqual(routed(failed, "coding", 3, after=perf.AGY), "opus-medium")
-
-    def test_an_in_flight_hydrogen_medium_task_still_gets_its_try_on_neon(self):
+    def test_the_retired_hydrogen_medium_name_is_still_accepted_after_a_stall(self):
         self.assertEqual(routed([], "coding", 3, after="hydrogen-medium"), "neon-medium")
 
-    def test_a_run_the_environment_stopped_does_not_use_up_a_trial_turn(self):
-        stopped = dict(row("hydrogen", "high"), outcome="fail", blocker="env")
-        self.assertEqual(routed([stopped], "coding", 3), "hydrogen-high")
+    def test_a_run_the_environment_stopped_does_not_count_against_neon(self):
+        stopped = dict(row("neon", "medium"), outcome="fail", blocker="env")
+        self.assertEqual(routed([stopped] * 2, "coding", 3), "neon-medium")
 
     def test_after_both_agy_models_simple_work_goes_to_haiku_and_the_rest_to_opus_medium(self):
         self.assertEqual(routed([], "coding", 2, after=perf.AGY), "haiku-medium")
@@ -63,17 +56,17 @@ class Route(unittest.TestCase):
             self.assertFalse({"sonnet-high", "deepseek-high"} & set(seen), seen)
 
     def test_other_work_keeps_its_ladder(self):
-        self.assertEqual(routed([], "bug-diagnosis", 2), "hydrogen-high")
+        self.assertEqual(routed([], "bug-diagnosis", 2), "neon-medium")
         self.assertEqual(routed([], "bug-diagnosis", 4.5), "sonnet-high")
         self.assertEqual(routed([], "bug-diagnosis", 2, after="sonnet-medium"), "sonnet-high")
-        self.assertEqual(routed([], "audit", 4.5), "hydrogen-high")
-        self.assertEqual(routed([], "cleanup", 4.5), "hydrogen-high")
-        self.assertEqual(routed([], "cleanup", 3, cycle=True), "hydrogen-high")
+        self.assertEqual(routed([], "audit", 4.5), "neon-medium")
+        self.assertEqual(routed([], "cleanup", 4.5), "neon-medium")
+        self.assertEqual(routed([], "cleanup", 3, cycle=True), "neon-medium")
 
-    def test_neon_is_on_trial_for_building_and_audits_only(self):
-        hydrogen_ran = [row("hydrogen", "high", "bug-diagnosis", 2), row("hydrogen", "high", "device-run", 3)]
-        self.assertEqual(routed(hydrogen_ran, "bug-diagnosis", 2), "hydrogen-high")
-        self.assertEqual(routed(hydrogen_ran, "device-run", 3, after="hydrogen-high"), "sonnet-high")
+    def test_diagnosis_and_device_runs_get_one_gemini_try_on_neon(self):
+        self.assertEqual(routed([], "device-run", 3), "neon-medium")
+        self.assertEqual(routed([], "bug-diagnosis", 3, after="neon-medium"), "sonnet-high")
+        self.assertEqual(routed([], "device-run", 3, after="neon-medium"), "sonnet-high")
 
     def test_an_escalation_steps_over_a_weak_tier_too(self):
         weak_opus = [dict(row("opus", "medium", "coding", 2), outcome="fail")] * 2
