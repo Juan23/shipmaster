@@ -40,16 +40,16 @@ class Route(unittest.TestCase):
         self.assertEqual(routed([stopped] * 2, "coding", 3), "neon-medium")
 
     def test_after_both_agy_models_simple_work_goes_to_haiku_and_the_rest_to_opus_medium(self):
-        self.assertEqual(routed([], "coding", 2, after=perf.AGY), "haiku-medium")
+        self.assertEqual(routed([], "coding", 2, after=perf.EXTERNAL), "haiku-medium")
         self.assertEqual(routed([], "coding", 2, after="haiku-medium"), "opus-medium")
-        self.assertEqual(routed([], "coding", 3, after=perf.AGY), "opus-medium")
-        self.assertEqual(routed([], "audit", 3, after=perf.AGY), "haiku-medium")
+        self.assertEqual(routed([], "coding", 3, after=perf.EXTERNAL), "opus-medium")
+        self.assertEqual(routed([], "audit", 3, after=perf.EXTERNAL), "haiku-medium")
 
     def test_cycle_work_harness_work_and_hard_coding_go_external_then_opus_medium(self):
         for type_, c, cycle in (("coding", 3, True), ("harness-build", 2, False), ("harness-fix", 3, False), ("coding", 4.5, False)):
             self.assertEqual(routed([], type_, c, cycle=cycle), "neon-medium")
-            self.assertEqual(routed([], type_, c, cycle=cycle, after=perf.AGY), "opus-medium")
-        self.assertEqual(routed([], "coding", 3, cycle=True, after=perf.AGY + ["opus-medium"]), "opus-high")
+            self.assertEqual(routed([], type_, c, cycle=cycle, after=perf.EXTERNAL), "opus-medium")
+        self.assertEqual(routed([], "coding", 3, cycle=True, after=perf.EXTERNAL + ["opus-medium"]), "opus-high")
 
     def test_sonnet_and_deepseek_never_build(self):
         for c, cycle in ((2, False), (3, False), (3, True), (5, False)):
@@ -61,7 +61,7 @@ class Route(unittest.TestCase):
 
     def test_other_work_keeps_its_ladder(self):
         self.assertEqual(routed([], "bug-diagnosis", 2), "neon-medium")
-        self.assertEqual(routed([], "bug-diagnosis", 4.5, after=perf.AGY), "sonnet-high")
+        self.assertEqual(routed([], "bug-diagnosis", 4.5, after=perf.EXTERNAL), "sonnet-high")
         self.assertEqual(routed([], "bug-diagnosis", 2, after="sonnet-medium"), "sonnet-high")
         self.assertEqual(routed([], "audit", 4.5), "neon-medium")
         self.assertEqual(routed([], "cleanup", 4.5), "neon-medium")
@@ -69,8 +69,8 @@ class Route(unittest.TestCase):
 
     def test_diagnosis_and_device_runs_try_every_external_tier_then_sonnet(self):
         self.assertEqual(routed([], "device-run", 3), "neon-medium")
-        self.assertEqual(routed([], "bug-diagnosis", 3, after=perf.AGY), "sonnet-high")
-        self.assertEqual(routed([], "device-run", 3, after=perf.AGY), "sonnet-high")
+        self.assertEqual(routed([], "bug-diagnosis", 3, after=perf.EXTERNAL), "sonnet-high")
+        self.assertEqual(routed([], "device-run", 3, after=perf.EXTERNAL), "sonnet-high")
 
     def test_an_escalation_steps_over_a_weak_tier_too(self):
         weak_opus = [dict(row("opus", "medium", "coding", 2), outcome="fail")] * 2
@@ -78,15 +78,15 @@ class Route(unittest.TestCase):
 
     def test_merges_go_external_then_claude_and_reviews_stay_on_claude(self):
         self.assertEqual(routed([], "merge", 2), "neon-medium")
-        self.assertEqual(routed([], "merge", 2, after=perf.AGY), "haiku-medium")
-        self.assertEqual(routed([], "merge", 3, after=perf.AGY), "sonnet-high")
+        self.assertEqual(routed([], "merge", 2, after=perf.EXTERNAL), "haiku-medium")
+        self.assertEqual(routed([], "merge", 3, after=perf.EXTERNAL), "sonnet-high")
         self.assertEqual(routed([], "review", 3), "sonnet-high")
 
     def test_after_a_retired_tier_a_low_merge_never_drops_below_it(self):
         self.assertEqual(routed([], "merge", 2, after="sonnet-medium"), "sonnet-high")
         self.assertEqual(routed([], "merge", 2, after="deepseek-high"), "neon-medium")
 
-    def test_gemini_rows_key_to_their_tiers(self):
+    def test_external_rows_key_to_their_tiers(self):
         self.assertEqual(perf.tier(f"{perf.MODELS['neon']}/medium"), "neon-medium")
         self.assertEqual(perf.tier(f"{perf.MODELS['hydrogen']}/medium"), "hydrogen-medium")
         self.assertEqual(perf.tier(f"{perf.MODELS['sol']}/high"), "sol-high")

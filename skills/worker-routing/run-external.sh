@@ -4,19 +4,19 @@
 # Exit: the command's own code, or 124 when it was stopped for silence. Progress: the log's size and age, readable at any time.
 set -u
 [ $# -ge 3 ] || { echo "usage: run-external.sh <log> <stall-minutes> <command...>" >&2; exit 2; }
-LOG=$1; STALL=$(( $2 * ${RUN_EXTERNAL_UNIT:-60} )); shift 2  # RUN_EXTERNAL_UNIT: seconds per unit, for its own test
+LOG=$1; STALL=$(( $2 * ${RUN_EXTERNAL_UNIT:-60} )); shift 2  # RUN_EXTERNAL_UNIT: seconds per unit, for test-run-external.sh
 : > "$LOG"
 set -m  # the command gets its own process group, so a stop reaches its children too
 "$@" < /dev/null >> "$LOG" 2>&1 &
 PID=$!
+stop_group() { kill -TERM -- "-$PID" 2>/dev/null; perl -e 'select(undef,undef,undef,10)'; kill -KILL -- "-$PID" 2>/dev/null; }
+trap 'stop_group; exit 143' TERM HUP INT  # a stopped wrapper must not leave the worker editing the worktree
 while kill -0 "$PID" 2>/dev/null; do
-  perl -e 'select(undef,undef,undef,30)'
+  perl -e 'select(undef,undef,undef,1)'
   AGE=$(( $(date +%s) - $(stat -f %m "$LOG") ))
-  if [ "$AGE" -ge "$STALL" ]; then
+  if [ "$AGE" -ge "$STALL" ] && kill -0 "$PID" 2>/dev/null; then
     echo "run-external: no output for $AGE s, stopping process group $PID" >> "$LOG"
-    kill -TERM -- "-$PID" 2>/dev/null
-    perl -e 'select(undef,undef,undef,10)'
-    kill -KILL -- "-$PID" 2>/dev/null
+    stop_group
     wait "$PID" 2>/dev/null
     exit 124
   fi

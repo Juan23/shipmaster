@@ -28,10 +28,12 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$BASE" ] || { echo "usage: attack-round.sh --base <ref> [--focus a,b] [--builder tier] [--out dir]" >&2; exit 2; }
 # A reviewer differs from the builder where it can, and Argon has its own quota. Hydrogen still reviews a Hydrogen build when nothing else answers.
-case "$BUILDER" in hydrogen*|neon*) PRIMARY="$BACKUP" BACKUP="gemini-4-hydrogen-high";; esac
 # Owner, 2026-11-30: a Gemini build faces Sol, and a Sol build faces Neon. agy reviews a Gemini build only when Sol does not answer.
-case "$BUILDER" in sol*) PRIMARY="gemini-4-neon-medium" BACKUP="gemini-4-hydrogen-high";; esac
-case "$BUILDER" in hydrogen*|neon*) SOL_FIRST=1;; *) SOL_FIRST=0;; esac
+SOL_FIRST=0
+case "$BUILDER" in
+  hydrogen*|neon*) SOL_FIRST=1 PRIMARY="$BACKUP" BACKUP="gemini-4-hydrogen-high";;
+  sol*) PRIMARY="gemini-4-neon-medium" BACKUP="gemini-4-hydrogen-high";;
+esac
 same_model_note() { # same_model_note <status> <text naming the model>: only a reviewer that answered counts
   [ -n "$BUILDER" ] || return 0
   case "$1" in done*) case "$2" in *"${BUILDER%%-*}"*) echo " - same model as the builder";; esac;; esac
@@ -184,7 +186,9 @@ for f in $FOCUSES; do
   if [ "$DS_UP" = 1 ]; then run_ds "$f" & else echo "skipped (ping failed, see ds-ping.err)" > "$OUT/ds-$f.status"; fi
 done
 [ "$SOL_FIRST" = 1 ] && { if [ "$SOL_UP" = 1 ]; then run_sol & else echo "skipped (ping failed, see sol-ping.err)" > "$OUT/sol.status"; fi; }
-if [ "$SOL_UP" = 1 ]; then :; elif [ "$AGY_UP" = 1 ]; then run_agy & else echo "skipped (ping failed, see agy-ping-$PRIMARY.err and agy-ping-$BACKUP.err)" > "$OUT/agy.status"; fi
+if [ "$SOL_UP" != 1 ]; then
+  if [ "$AGY_UP" = 1 ]; then run_agy & else echo "skipped (ping failed, see agy-ping-$PRIMARY.err and agy-ping-$BACKUP.err)" > "$OUT/agy.status"; fi
+fi
 wait
 
 {

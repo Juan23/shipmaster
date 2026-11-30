@@ -89,10 +89,10 @@ def stats(rows, a):
 
 
 # owner, 2026-11-29: agy (Gemini) and Codex (GPT-6.2-Sol) go first on every type but review, to use their limits before Claude.
-AGY = ["neon-medium", "sol-medium", "hydrogen-high", "sol-high"]
+EXTERNAL = ["neon-medium", "sol-medium", "hydrogen-high", "sol-high"]
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
 DEEPSEEK, HAIKU = "deepseek-high", "haiku-medium"
-TIERS = [DEEPSEEK] + AGY + [HAIKU, "sonnet-high"] + OPUS  # cheapest first; places an --after tier that is not on the task's ladder
+TIERS = [DEEPSEEK] + EXTERNAL + [HAIKU, "sonnet-high"] + OPUS  # cheapest first; places an --after tier that is not on the task's ladder
 CLAUDE_ONLY = ("review",)  # owner, 2026-11-29: Claude is for reviews only
 HARNESS = ("harness-build", "harness-fix")
 HARD_COMPLEXITY = 4.5
@@ -113,7 +113,7 @@ def ladder_for(a, tried):
     t, c = a.type, a.complexity
     if t in CLAUDE_ONLY:
         return ["sonnet-high"] + OPUS
-    external = [x for x in AGY if x not in tried]
+    external = [x for x in EXTERNAL if x not in tried]
     if t in HARNESS or (t == "coding" and (a.cycle or c >= HARD_COMPLEXITY)):
         return external + OPUS
     haiku = [HAIKU] if haiku_ok(t, c) else []
@@ -141,8 +141,7 @@ def bucket(r):
 
 def route(rows, a):
     """Cheapest tier the evidence doesn't rule out. Evidence: same type, non-env, known effort,
-    complexity within 1.0. Score = (pass + partial/2) / n. With n >= 2: score >= .67 is 'proven',
-    score < .5 is 'weak' and is stepped over. Weakness doesn't propagate down: escalated tasks are the
+    complexity within 1.0. Score = (pass + partial/2) / n. With n >= 2, score < .5 is 'weak' and is stepped over. Weakness doesn't propagate down: escalated tasks are the
     hardest ones, so a strong tier's failures say little about a cheaper tier with its own record.
     A reworked row loses 0.5: a pass that needed another build/test cycle scores like a partial."""
     rows, reworked = split(rows)
@@ -156,15 +155,10 @@ def route(rows, a):
             ev[t].append(r)
     val = lambda r: max({"pass": 1, "partial": 0.5}.get(r["outcome"], 0) - 0.5 * (r["task"] in reworked), 0)
     score = {t: sum(val(r) for r in v) / len(v) for t, v in ev.items()}
-    proven = [i for i, t in enumerate(ladder) if len(ev[t]) >= 2 and score[t] >= 0.67]
     weak = [i for i, t in enumerate(ladder) if len(ev[t]) >= 2 and score[t] < 0.5]
-    i = 0
-    why = [f"floor {ladder[i]} for c{a.complexity}"]
-    if proven and min(proven) < i:
-        i = min(proven)
-        why.append(f"lowered: {ladder[i]} proven")
+    i, why = 0, [f"cheapest {ladder[0]}"]
     for after in tried:
-        if after in AGY:
+        if after in EXTERNAL:
             continue
         if after in ladder:
             j = ladder.index(after) + 1
