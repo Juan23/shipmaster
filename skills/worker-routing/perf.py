@@ -8,7 +8,12 @@ from datetime import date
 
 MODELS = {"haiku": "haiku-5.5", "sonnet": "sonnet-5.5", "opus": "opus-5.5",
           "deepseek": "deepseek-v4.1-flash", "hydrogen": "hydrogen-gemini-4", "neon": "neon-gemini-4",
-          "sol": "gpt-6.2-sol"}  # first word is the tier name
+          "sol": "gpt-6.2-sol"}
+TIER_NAME = {v: k for k, v in MODELS.items()}  # "gpt-6.2-sol" -> "sol": a model id's first word is not always its tier
+
+
+def tier_name(model):
+    return TIER_NAME.get(model, model.split("-")[0])
 EFFORTS = ["low", "medium", "high", "xhigh", "max", "unknown"]
 TYPES = ["audit", "design", "merge", "cleanup", "coding", "bug-diagnosis", "harness-build", "device-run", "harness-fix", "review"]
 LEGACY_TYPES = ["hosted-harness"]  # pre-split rows; readable in stats, not accepted by add/route
@@ -27,7 +32,7 @@ def tier(s):
     if not s:
         return None
     m, e = s.split("/") if "/" in s else s.rsplit("-", 1)
-    return f"{m.split('-')[0]}-{e}"
+    return f"{tier_name(m)}-{e}"
 
 
 def load(p):
@@ -100,7 +105,7 @@ def haiku_ok(type_, c):
 
 
 def row_tier(r):
-    return f"{r['model'].split('-')[0]}-{r['effort']}"
+    return f"{tier_name(r['model'])}-{r['effort']}"
 
 
 def ladder_for(a, tried):

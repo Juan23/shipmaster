@@ -12,11 +12,11 @@ Owner's choice, 2026-11-19: cheap reviewers run **at the same time as** the merg
 - First change on a pull request: after the builder's own checks pass and the work is committed, pushed and its pull request opened, start it in the background and spawn merge-reviewer round 1 at once.
 - Later changes on the same pull request, once pushed: agy only (`--focus ""`), alongside that round's merge-reviewer. Add a DeepSeek focus only when the new commits touch sign-in, permissions, money, retries or concurrency.
 - Skip it for wording, layout or colour changes, and for docs-only changes.
-- Pick only the focuses the change touches: `security` (sign-in, permissions, fail-open checks), `failure` (errors, offline, restarts), `timing` (races, stale state, expiry). agy always runs.
+- Pick only the focuses the change touches: `security` (sign-in, permissions, fail-open checks), `failure` (errors, offline, restarts), `timing` (races, stale state, expiry). agy always runs, or Sol in its place on a Gemini build.
 
 ## Run
 
-From the branch's checkout, as a background command (it ends within about 24 minutes: up to 4 for the pings, 20 for the reviewers):
+From the branch's checkout, as a background command (it ends within about 24 minutes: up to 4 for the pings, 20 for the reviewers; up to 26 on a Gemini build whose Sol ping fails, since agy is pinged after it):
 
 ```bash
 ~/.claude/skills/attack-round/attack-round.sh --base origin/main --focus security,failure,timing --builder <tier> --out "$SCRATCH/attack-round"

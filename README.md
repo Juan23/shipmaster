@@ -15,7 +15,7 @@ python3 ~/.claude/skills/worker-routing/perf.py route --type coding --complexity
 python3 ~/.claude/skills/worker-routing/perf.py stats
 ```
 
-Work that local tests can prove starts on agy (Gemini, run from the shell): `neon-medium` by default, then `hydrogen-high`. Coding that ends in a staging or device run, harness work, and coding at complexity 4.5 and above start on `opus-medium`, then `opus-high` and `opus-xhigh`. Simple work falls back to `haiku-medium`. Bug diagnosis, design and device runs get one try on `neon-medium`, then go to `sonnet-high`, which also takes merges; it does not build, and DeepSeek does not build. PR reviews run on the `merge-reviewer` agent, which the review gate requires. The Claude tiers are subagent definitions in `agents/`. `skills/worker-routing/SKILL.md` has the full routing rules.
+Every type of work but review starts on the external tools, run from the shell: agy (Gemini) and Codex (GPT-6.2-Sol), in the order `neon-medium`, `sol-medium`, `hydrogen-high`, `sol-high`. Then simple work falls back to `haiku-medium`; bug diagnosis, design, device runs and merges go to `sonnet-high`; the rest goes to `opus-medium`, `opus-high` and `opus-xhigh`. Reviews start on `sonnet-high`. Sonnet and DeepSeek do not build. In the attack round, a Neon build faces a Sol attacker and a Sol build faces Neon. PR reviews run on the `merge-reviewer` agent, which the review gate requires. The Claude tiers are subagent definitions in `agents/`. `skills/worker-routing/SKILL.md` has the full routing rules.
 
 The log has one JSON line per worker and per rework, and is shared by every project on the machine: `~/.claude/skills/worker-routing/agent-performance-log.jsonl`. It never goes in this repo, and `.gitignore` blocks it if it ends up here.
 
@@ -26,7 +26,7 @@ git clone https://github.com/Juan23/shipmaster ~/Projects/shipmaster
 mkdir -p ~/.claude/skills/worker-routing ~/.claude/agents
 ln -sfn ~/Projects/shipmaster/skills/opencode-worker ~/.claude/skills/opencode-worker
 ln -sfn ~/Projects/shipmaster/skills/attack-round ~/.claude/skills/attack-round
-ln -sf ~/Projects/shipmaster/skills/worker-routing/{SKILL.md,perf.py} ~/.claude/skills/worker-routing/
+ln -sf ~/Projects/shipmaster/skills/worker-routing/{SKILL.md,perf.py,run-external.sh} ~/.claude/skills/worker-routing/
 ln -sf ~/Projects/shipmaster/agents/*.md ~/.claude/agents/
 touch ~/.claude/skills/worker-routing/agent-performance-log.jsonl
 ```
