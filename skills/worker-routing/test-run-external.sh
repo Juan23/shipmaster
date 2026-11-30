@@ -24,5 +24,7 @@ RUN_EXTERNAL_UNIT=1 "$RUN" "$T/stopped.log" 60 sleep 42.5 &
 w=$!
 sleep 2; kill -TERM "$w"; wait "$w" 2>/dev/null; sleep 1
 pgrep -f "sleep 42.5" >/dev/null && fail "stopping the wrapper left the command running" || pass "stopping the wrapper stops the command"
+grep -q "run-external: stopped by signal" "$T/stopped.log" && pass "a deliberate stop is recorded in the log" || fail "a stop left no record in the log"
+
 
 echo; [ "$FAILS" = 0 ] && echo "ALL PASSED" || { echo "$FAILS FAILED"; exit 1; }

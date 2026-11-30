@@ -9,7 +9,7 @@ Tool: `python3 ~/.claude/skills/worker-routing/perf.py` — `route` before a dis
 
 ## Which work comes here (owner, 2026-11-29)
 
-Every dispatch is routed here: builds, fixes and check runs, reviews (rule 5), merges, audits, diagnosis, device runs and design work. The external tiers go first on every type but review: agy (Gemini) and Codex (GPT-6.2-Sol), to use their limits before Claude's. Claude is for reviews; it takes other work only when both external tools are out of quota or have failed the task. Both external tools run from the shell; the Claude tiers are subagents.
+Every dispatch is routed here: builds, fixes and check runs, reviews (rule 4), merges, audits, diagnosis, device runs and design work. The external tiers go first on every type but review: agy (Gemini) and Codex (GPT-6.2-Sol), to use their limits before Claude's. Claude is for reviews; it takes other work only when both external tools are out of quota or have failed the task. Both external tools run from the shell; the Claude tiers are subagents.
 
 ## Tiers
 
@@ -17,7 +17,7 @@ Owner, 2026-11-29. `route` builds the ladder for each task and prints it:
 
 | Work | Ladder, cheapest first |
 |---|---|
-| Reviews | `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh` (PR reviews are always `merge-reviewer`, rule 5) |
+| Reviews | `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh` (PR reviews are always `merge-reviewer`, rule 4) |
 | Coding with a staging or device run (`--cycle`), harness work, coding at c4.5 and above | `neon-medium` → `sol-medium` → `hydrogen-high` → `sol-high` → `opus-medium` → `opus-high` → `opus-xhigh` |
 | Other coding and cleanup; audits | the four external tiers → `haiku-medium` (audits; coding and cleanup below c2.5) → Opus |
 | Bug diagnosis, design, device runs, merges | the four external tiers → `haiku-medium` (merges below c2.5) → `sonnet-high` → Opus |
@@ -26,7 +26,7 @@ Owner, 2026-11-29. `route` builds the ladder for each task and prints it:
 - Owner, 2026-11-30: the two tools check each other. A Neon build is attacked and triaged by Sol, and a Sol build by Neon (`attack-round`).
 - `route` never sends work to a tier the log shows weak for it, so a weak external tier is stepped over near that complexity.
 - `sonnet-high` and DeepSeek do not build. DeepSeek is an attacker only (`attack-round`).
-- PR reviews use the merge-reviewer agent, not a tier (rule 5).
+- PR reviews use the merge-reviewer agent, not a tier (rule 4).
 
 Retired, never dispatched: `haiku-high`, `opus-low` (owner, 2026-11-02), `haiku-xhigh` (2026-10-22), `sonnet-medium` (2026-11-19), `hydrogen-medium` and `deepseek-high` (both 2026-11-21). `route --after` accepts a retired tier and steps above it. Old rows stay in `stats`.
 
@@ -49,7 +49,7 @@ Run each one in its own worktree, as a background command, one writer per set of
 | `sol-high` | The same call with `-c model_reasoning_effort=high`. |
 
 - Always pass the full model name with its effort, so the row's tier stays true if a tool's default changes.
-- No time cap (owner, 2026-11-29): a run may last hours while it works. `~/.claude/skills/worker-routing/run-external.sh <log> <stall minutes> <command>` streams the tool's events into the log and stops the whole run only after that many minutes with no new event (30 by default; longer for a step that is silent by nature, such as one Gradle build). Exit 124 means it was stopped for silence: record `blocker: env` if the device or network hung, `model` if the worker looped. The log's size and age show progress at any time. Device runs can go to an external tier this way.
+- No time cap (owner, 2026-11-29): a run may last hours while it works. `~/.claude/skills/worker-routing/run-external.sh <log> <stall minutes> <command>` streams the tool's events into the log and stops the whole run only after that many minutes with no new event (30 by default; longer for a step that is silent by nature, such as one Gradle build). Exit 143 with `run-external: stopped by signal` as the log's last line means someone stopped the run: record no row against the tier. Exit 124 means it was stopped for silence: record `blocker: env` if the device or network hung, `model` if the worker looped. The log's size and age show progress at any time. Device runs can go to an external tier this way.
 - Codex: `-s read-only` for audits and reviews of code; `-s workspace-write` lets it edit only inside `-C <worktree>`. Its last message lands in the `-o` file; Ktok is the token total of its `turn.completed` events in the log, in thousands. Ping: `codex exec -m gpt-6.2-sol -c model_reasoning_effort=medium -s workspace-write --skip-git-repo-check --ephemeral -o <file> "Run the shell command echo pong and reply with just its output" < /dev/null` must write `pong` (checked 2026-11-29).
 - agy: headless runs only commands on `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`, and one refusal ends its run with no output. A repo script called by its path is refused: tell it to run `bash <script>` or `node <script>`.
 - agy's own safety check refuses more command shapes even when the command is on the allow list (tested 2026-11-21). Put these lines in every agy brief: "Never use `find -exec`: list the files first, then run the next command on them, or use `rg`." "Never write the words pkill, killall or kill in a command, not even as search text: read the files with your file tool to find them." "Never use rm: use `git rm`. Never put commands in parentheses. Never use `node -e`, `python -c`, `ruby -e` or any inline script. Keep each command on one line."

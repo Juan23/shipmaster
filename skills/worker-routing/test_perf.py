@@ -39,7 +39,7 @@ class Route(unittest.TestCase):
         stopped = dict(row("neon", "medium"), outcome="fail", blocker="env")
         self.assertEqual(routed([stopped] * 2, "coding", 3), "neon-medium")
 
-    def test_after_both_agy_models_simple_work_goes_to_haiku_and_the_rest_to_opus_medium(self):
+    def test_after_every_external_tier_simple_work_goes_to_haiku_and_the_rest_to_opus_medium(self):
         self.assertEqual(routed([], "coding", 2, after=perf.EXTERNAL), "haiku-medium")
         self.assertEqual(routed([], "coding", 2, after="haiku-medium"), "opus-medium")
         self.assertEqual(routed([], "coding", 3, after=perf.EXTERNAL), "opus-medium")
