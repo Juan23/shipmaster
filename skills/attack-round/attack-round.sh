@@ -1,11 +1,13 @@
 #!/bin/bash
-# Attack round: cheap read-only reviewers (DeepSeek attackers + agy Gemini) on the committed branch,
+# Attack round: cheap read-only reviewers (DeepSeek attackers + agy Gemini, or Codex Sol on a Gemini build) on the committed branch,
 # alongside the Claude merge-reviewer. Finishes within twice the ping limit plus the time limit, with whatever arrived.
 # Usage: attack-round.sh --base <ref> [--focus security,failure,timing] [--builder <tier>] [--out <dir>]
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OPENCODE_BIN="${OPENCODE_BIN:-opencode}"
 AGY_BIN="${AGY_BIN:-agy}"
+CODEX_BIN="${CODEX_BIN:-codex}"
+SOL_MODEL="gpt-6.2-sol"
 DS_MODEL="opencode-go/deepseek-v4.1-flash#high"
 PRIMARY="gemini-4-hydrogen-high" # 4 min against 11.5 for Argon medium on the same review
 BACKUP="gemini-4-argon-medium"
@@ -27,6 +29,9 @@ done
 [ -n "$BASE" ] || { echo "usage: attack-round.sh --base <ref> [--focus a,b] [--builder tier] [--out dir]" >&2; exit 2; }
 # A reviewer differs from the builder where it can, and Argon has its own quota. Hydrogen still reviews a Hydrogen build when nothing else answers.
 case "$BUILDER" in hydrogen*|neon*) PRIMARY="$BACKUP" BACKUP="gemini-4-hydrogen-high";; esac
+# Owner, 2026-11-30: a Gemini build faces Sol, and a Sol build faces Neon. agy reviews a Gemini build only when Sol does not answer.
+case "$BUILDER" in sol*) PRIMARY="gemini-4-neon-medium" BACKUP="gemini-4-hydrogen-high";; esac
+case "$BUILDER" in hydrogen*|neon*) SOL_FIRST=1;; *) SOL_FIRST=0;; esac
 same_model_note() { # same_model_note <status> <text naming the model>: only a reviewer that answered counts
   [ -n "$BUILDER" ] || return 0
   case "$1" in done*) case "$2" in *"${BUILDER%%-*}"*) echo " - same model as the builder";; esac;; esac
@@ -39,7 +44,7 @@ git -C "$REPO" rev-parse --verify -q "$BASE^{commit}" >/dev/null || { echo "unkn
 OUT="${OUT:-${TMPDIR:-/tmp}/attack-round-${SHA:0:8}}"
 mkdir -p "$OUT"
 # A reused folder must not show an earlier run's outputs under this run's status lines.
-rm -f "$OUT"/ds-*.md "$OUT"/ds-*.status "$OUT"/agy.md "$OUT"/agy.status "$OUT"/agy.denied "$OUT"/agy.model "$OUT"/*ping*.err
+rm -f "$OUT"/ds-*.md "$OUT"/ds-*.status "$OUT"/agy.md "$OUT"/agy.status "$OUT"/agy.denied "$OUT"/agy.model "$OUT"/sol.md "$OUT"/sol.status "$OUT"/*ping*.err
 WT="$OUT/wt"
 
 # Attackers may write files despite the prompt; a throwaway worktree keeps that away from the branch.
@@ -105,6 +110,17 @@ run_ds() { # run_ds <focus>: writes ds-<focus>.status and ds-<focus>.md
   else echo "failed (exit $code)"; fi > "$OUT/ds-$f.status"
 }
 
+sol_ping() { pinged "$OUT/sol-ping.err" limited "$PING_LIMIT" "$CODEX_BIN" exec -m "$SOL_MODEL" -c model_reasoning_effort=medium -s read-only --skip-git-repo-check --ephemeral "Reply with just: pong"; }
+
+run_sol() { # writes sol.status and sol.md; read-only, so it cannot touch the worktree
+  (cd "$WT" && limited "$LIMIT" "$CODEX_BIN" exec --json -m "$SOL_MODEL" -c model_reasoning_effort=medium -s read-only -C "$WT" --ephemeral \
+    -o "$OUT/sol.md" "$(common_prompt; echo; cat "$HERE/prompts/sol.md")" > "$OUT/sol.jsonl" 2> "$OUT/sol.err")
+  local code=$?
+  if [ "$code" = "$TIMED_OUT" ]; then echo timeout
+  elif [ "$code" = 0 ] && [ -s "$OUT/sol.md" ]; then echo done
+  else echo "failed (exit $code)"; fi > "$OUT/sol.status"
+}
+
 DENIED=3 # agy_once: headless agy refused a tool, which ends its run with no answer
 
 agy_once() { # agy_once <model> <seconds> [note]: 0 with the answer in agy.md, DENIED, TIMED_OUT, or another failure code
@@ -158,26 +174,29 @@ run_agy() {
 FOCUSES="$(echo $FOCUS | tr ',' ' ' | xargs)" # xargs trims, so "," or " " leaves no focus
 for f in $FOCUSES; do [ -f "$HERE/prompts/$f.md" ] || { echo "no prompt for focus: $f" >&2; exit 2; }; done
 
-DS_UP=0
+DS_UP=0 SOL_UP=0 AGY_UP=0
 [ -n "$FOCUSES" ] && { ds_ping & DS_PING=$!; }
-agy_ping & AGY_PING=$!
+if [ "$SOL_FIRST" = 1 ]; then sol_ping && SOL_UP=1; fi
+[ "$SOL_UP" = 1 ] || { agy_ping && AGY_UP=1; }
 [ -n "$FOCUSES" ] && { wait "$DS_PING" && DS_UP=1; }
-wait "$AGY_PING" && AGY_UP=1 || AGY_UP=0
 
 for f in $FOCUSES; do
   if [ "$DS_UP" = 1 ]; then run_ds "$f" & else echo "skipped (ping failed, see ds-ping.err)" > "$OUT/ds-$f.status"; fi
 done
-if [ "$AGY_UP" = 1 ]; then run_agy & else echo "skipped (ping failed, see agy-ping-$PRIMARY.err and agy-ping-$BACKUP.err)" > "$OUT/agy.status"; fi
+[ "$SOL_FIRST" = 1 ] && { if [ "$SOL_UP" = 1 ]; then run_sol & else echo "skipped (ping failed, see sol-ping.err)" > "$OUT/sol.status"; fi; }
+if [ "$SOL_UP" = 1 ]; then :; elif [ "$AGY_UP" = 1 ]; then run_agy & else echo "skipped (ping failed, see agy-ping-$PRIMARY.err and agy-ping-$BACKUP.err)" > "$OUT/agy.status"; fi
 wait
 
 {
   echo "# Attack round on ${SHA:0:8} (base $BASE)"
   echo
   for f in $FOCUSES; do s="$(cat "$OUT/ds-$f.status")"; echo "- deepseek-$f: $s$(same_model_note "$s" deepseek)"; done
-  s="$(cat "$OUT/agy.status")"; echo "- agy: $s$(same_model_note "$s" "$s")"
+  [ -f "$OUT/sol.status" ] && echo "- sol: $(cat "$OUT/sol.status")"
+  [ "$SOL_UP" = 1 ] || { s="$(cat "$OUT/agy.status")"; echo "- agy: $s$(same_model_note "$s" "$s")"; }
   for f in $FOCUSES; do
     [ -s "$OUT/ds-$f.md" ] && { echo; echo "## deepseek-$f"; echo; cat "$OUT/ds-$f.md"; }
   done
+  [ -s "$OUT/sol.md" ] && { echo; echo "## sol"; echo; cat "$OUT/sol.md"; }
   [ -s "$OUT/agy.md" ] && { echo; echo "## agy"; echo; cat "$OUT/agy.md"; }
 } > "$OUT/findings.md"
 sed '/^## /,$d' "$OUT/findings.md" | grep '^-\|^#'

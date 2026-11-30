@@ -7,7 +7,8 @@ import argparse, collections, json, os, sys
 from datetime import date
 
 MODELS = {"haiku": "haiku-5.5", "sonnet": "sonnet-5.5", "opus": "opus-5.5",
-          "deepseek": "deepseek-v4.1-flash", "hydrogen": "hydrogen-gemini-4", "neon": "neon-gemini-4"}  # first word is the tier name
+          "deepseek": "deepseek-v4.1-flash", "hydrogen": "hydrogen-gemini-4", "neon": "neon-gemini-4",
+          "sol": "gpt-6.2-sol"}  # first word is the tier name
 EFFORTS = ["low", "medium", "high", "xhigh", "max", "unknown"]
 TYPES = ["audit", "design", "merge", "cleanup", "coding", "bug-diagnosis", "harness-build", "device-run", "harness-fix", "review"]
 LEGACY_TYPES = ["hosted-harness"]  # pre-split rows; readable in stats, not accepted by add/route
@@ -82,11 +83,12 @@ def stats(rows, a):
             print(f"  {t:34}{len(v):>3} reworks, {sum(r['cycles'] for r in v)} rebuild/retest cycles, {sum(r.get('wall_min') or 0 for r in v):.0f} min")
 
 
-AGY = ["neon-medium", "hydrogen-high"]  # owner, 2026-11-28: Neon is the default, Hydrogen the second Gemini try
+# owner, 2026-11-29: agy (Gemini) and Codex (GPT-6.2-Sol) go first on every type but review, to use their limits before Claude.
+AGY = ["neon-medium", "sol-medium", "hydrogen-high", "sol-high"]
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
 DEEPSEEK, HAIKU = "deepseek-high", "haiku-medium"
 TIERS = [DEEPSEEK] + AGY + [HAIKU, "sonnet-high"] + OPUS  # cheapest first; places an --after tier that is not on the task's ladder
-CLAUDE_ONLY = ("merge", "review")  # owner: reviews and merges never go to Gemini
+CLAUDE_ONLY = ("review",)  # owner, 2026-11-29: Claude is for reviews only
 HARNESS = ("harness-build", "harness-fix")
 HARD_COMPLEXITY = 4.5
 RETIRED = {"haiku-high": HAIKU, "opus-low": "sonnet-high", "haiku-xhigh": HAIKU, "sonnet-medium": HAIKU, "hydrogen-medium": "hydrogen-high"}  # --after a retired tier steps above its equivalent
@@ -102,16 +104,17 @@ def row_tier(r):
 
 
 def ladder_for(a, tried):
-    """The tiers for a task, cheapest first, without the agy tiers it already tried: Opus where a mistake costs a test cycle, agy where local tests prove the work."""
+    """The tiers for a task, cheapest first, without the external tiers it already tried: agy and Codex first on every type but review, then Claude."""
     t, c = a.type, a.complexity
+    if t in CLAUDE_ONLY:
+        return ["sonnet-high"] + OPUS
+    external = [x for x in AGY if x not in tried]
     if t in HARNESS or (t == "coding" and (a.cycle or c >= HARD_COMPLEXITY)):
-        return OPUS
-    agy = [x for x in AGY if x not in tried]
+        return external + OPUS
     haiku = [HAIKU] if haiku_ok(t, c) else []
     if t in ("coding", "cleanup", "audit"):
-        return agy + haiku + OPUS
-    neon = [] if t in CLAUDE_ONLY else [x for x in AGY[:1] if x not in tried]
-    return haiku + neon + ["sonnet-high"] + OPUS
+        return external + haiku + OPUS
+    return external + haiku + ["sonnet-high"] + OPUS
 
 
 def cx(s):
@@ -150,7 +153,7 @@ def route(rows, a):
     score = {t: sum(val(r) for r in v) / len(v) for t, v in ev.items()}
     proven = [i for i, t in enumerate(ladder) if len(ev[t]) >= 2 and score[t] >= 0.67]
     weak = [i for i, t in enumerate(ladder) if len(ev[t]) >= 2 and score[t] < 0.5]
-    i = ladder.index("sonnet-high") if a.complexity >= HARD_COMPLEXITY and "sonnet-high" in ladder else 0
+    i = 0
     why = [f"floor {ladder[i]} for c{a.complexity}"]
     if proven and min(proven) < i:
         i = min(proven)

@@ -60,8 +60,23 @@ fi
 echo '{"event":"step_update","step_update":{"state":"DONE"}}'
 printf '{"event":"result","result":{"status":"SUCCESS","response":"AGY finding from %s\\nsecond line"}}\n' "$model"
 EOF
-chmod +x "$T/bin/opencode" "$T/bin/agy"
-export OPENCODE_BIN="$T/bin/opencode" AGY_BIN="$T/bin/agy"
+# Fake codex: FAKE_SOL = ok | down | hang. Refuses to review unless the sandbox is read-only.
+cat > "$T/bin/codex" <<'EOF2'
+#!/bin/bash
+out=""; prompt="${@: -1}"; sandbox=""
+while [ $# -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift 2;; -s) sandbox="$2"; shift 2;; *) shift;; esac
+done
+if [[ "$prompt" == *"Reply with just: pong"* ]]; then
+  [ "${FAKE_SOL:-ok}" = down ] && { echo "You've hit your usage limit" >&2; exit 1; }
+  echo pong; exit 0
+fi
+[ "$sandbox" = read-only ] || { echo "reviewer may write: sandbox $sandbox" > "$out"; exit 0; }
+[ "${FAKE_SOL:-ok}" = hang ] && sleep 37
+printf 'SOL finding\nATTACK DONE\n' > "$out"
+EOF2
+chmod +x "$T/bin/opencode" "$T/bin/agy" "$T/bin/codex"
+export OPENCODE_BIN="$T/bin/opencode" AGY_BIN="$T/bin/agy" CODEX_BIN="$T/bin/codex"
 
 R="$T/repo"
 git init -q "$R" && cd "$R" || exit 1
@@ -148,14 +163,23 @@ env FAKE_DS=ping-fail FAKE_PRIMARY=hang ATTACK_LIMIT=3 "$SCRIPT" --base HEAD~1 -
 F="$T/out-reuse/findings.md"
 ! grep -q "DS finding\|AGY finding" "$F" && pass "a reused output folder shows no earlier answers" || fail "earlier answers leaked into a reused folder"
 
-"$SCRIPT" --base HEAD~1 --focus security --builder hydrogen-medium --out "$T/out-builder-hy" > /dev/null 2>&1
+env FAKE_SOL=down "$SCRIPT" --base HEAD~1 --focus security --builder hydrogen-medium --out "$T/out-builder-hy" > /dev/null 2>&1
 F="$T/out-builder-hy/findings.md"
 grep -q "agy: done (gemini-4-argon-medium)$" "$F" && pass "a Hydrogen build is reviewed by a different agy model" || fail "agy reviewed with the builder's model"
-env FAKE_BACKUP=quota "$SCRIPT" --base HEAD~1 --focus security --builder hydrogen-medium --out "$T/out-builder-hy-only" > /dev/null 2>&1
+env FAKE_SOL=down FAKE_BACKUP=quota "$SCRIPT" --base HEAD~1 --focus security --builder hydrogen-medium --out "$T/out-builder-hy-only" > /dev/null 2>&1
 F="$T/out-builder-hy-only/findings.md"
 grep -q "agy: done (gemini-4-hydrogen-high) - same model as the builder" "$F" && pass "with no other agy model, the builder's model reviews and the summary says so" || fail "no same-model fallback or note"
 "$SCRIPT" --base HEAD~1 --focus security --builder neon-medium --out "$T/out-builder-neon" > /dev/null 2>&1
-grep -q "agy: done (gemini-4-argon-medium)$" "$T/out-builder-neon/findings.md" && pass "a Neon build is reviewed by Argon first" || fail "agy did not start a Neon build's review on Argon"
+F="$T/out-builder-neon/findings.md"
+grep -q "^- sol: done$" "$F" && grep -q "SOL finding" "$F" && ! grep -q "^- agy:" "$F" && pass "a Neon build is attacked by Sol, read-only, in place of agy" || fail "a Neon build was not attacked by a read-only Sol"
+env FAKE_SOL=down "$SCRIPT" --base HEAD~1 --focus security --builder neon-medium --out "$T/out-builder-neon-nosol" > /dev/null 2>&1
+F="$T/out-builder-neon-nosol/findings.md"
+grep -q "^- sol: skipped" "$F" && grep -q "agy: done (gemini-4-argon-medium)$" "$F" && pass "with Sol down, a Neon build falls back to agy on Argon" || fail "no agy fallback when Sol is down"
+env FAKE_SOL=hang ATTACK_LIMIT=3 "$SCRIPT" --base HEAD~1 --focus "" --builder neon-medium --out "$T/out-sol-hang" > /dev/null 2>&1
+grep -q "^- sol: timeout" "$T/out-sol-hang/findings.md" && pass "a hung Sol reviewer is cut off at the limit" || fail "hung Sol not reported as timeout"
+"$SCRIPT" --base HEAD~1 --focus security --builder sol-medium --out "$T/out-builder-sol" > /dev/null 2>&1
+F="$T/out-builder-sol/findings.md"
+grep -q "agy: done (gemini-4-neon-medium)$" "$F" && ! grep -q "^- sol:" "$F" && pass "a Sol build is attacked by Neon" || fail "a Sol build was not attacked by Neon"
 "$SCRIPT" --base HEAD~1 --focus security --builder deepseek-high --out "$T/out-builder-ds" > "$T/builder-ds.log" 2>&1
 grep -q "deepseek-security: done - same model as the builder" "$T/builder-ds.log" && pass "a DeepSeek build flags the DeepSeek attackers as the same model" || fail "same-model DeepSeek not flagged"
 env DS_PING_MARK="$T/ds-pinged" "$SCRIPT" --base HEAD~1 --focus "" --out "$T/out-agy-only" > /dev/null 2>&1
