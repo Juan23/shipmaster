@@ -39,7 +39,7 @@ Retired, never dispatched: `haiku-high`, `opus-low` (owner, 2026-11-02), `haiku-
 
 ## Non-Claude tiers
 
-Run each one in its own worktree, as a background command, one writer per set of files. Check its diff and run the checks yourself: its own report is not proof.
+Run each one in its own worktree, as a background command (when Herdr runs, as a live session: see Herdr), one writer per set of files. Check its diff and run the checks yourself: its own report is not proof.
 
 | Tier | Command |
 |---|---|
@@ -58,6 +58,21 @@ Run each one in its own worktree, as a background command, one writer per set of
 - Fail fast: ping the routed model before real work: `agy -p "Run the shell command echo pong and reply with just its output" --model <the routed model> --mode accept-edits --print-timeout 60s < /dev/null` must print `pong`.
 - Quota: both agy tiers share "Gemini Models" in `agy -p /quota`; when it is out, both are out. Codex out of quota or not signed in stops both `sol` tiers. Route `--after` every tier of the tool that is out.
 - A model that fails its ping: record the row with `blocker: env` and route `--after <that tier>`. These are the `env` cases that move up a tier.
+
+### Herdr (owner, 2026-11-30)
+
+When Herdr's service runs, in or out of a Herdr terminal, agy and Codex run as live Herdr sessions that you wait on in the foreground, so no background notice is needed; otherwise, use the commands above unchanged. Before each dispatch, `hc server status` must exit 0. Claude tiers stay Agent-tool subagents either way.
+
+0. Once per orchestrator session: `hc run --bg --no-notify --name hub-<unique word> tail -f /dev/null`. It is the parent of your workers, so one wait covers them all, and ending it ends any worker left.
+1. Start: `hc run --bg --no-notify --parent hub-<word> --name <worker> --cwd <worktree> agy --model gemini-4-neon-medium --mode accept-edits`, or `... codex -m gpt-6.2-sol -c model_reasoning_effort=medium -s workspace-write -a never -C <worktree>`. Use `-s read-only` for Codex audits and reviews of code; other tiers change the model or effort as in the table above.
+2. `hc wait <worker> --timeout 60` until it is `idle`. agy asks to trust each new folder (status `blocked`, while its screen may still show "Signing in"): `hc read <worker>` until the question shows, then `hc keys <worker> enter` on "Yes, I trust this folder".
+3. `hc send <worker> "<task>"`, the brief ending with "Write your final report to <reply file>." A read-only Codex cannot write files: end its brief with "End with your final report." and read it as the last `last_agent_message` (a `task_complete` event) in its session file, found as for Ktok below; the screen keeps only the end of a long report. The pings, agy brief lines and quota rules above still apply.
+4. Wait with a foreground `hc wait --children any hub-<word> --timeout 540`, one per Bash call with the Bash `timeout` set to 600000, repeated while a worker is `working`. It ends when the next worker is `done`, `blocked`, in `error` or exits; its `terminal` is that worker's address (`hc get <address>` shows the name).
+5. `blocked`: `hc read <worker>` and answer the dialog. Approve a command only when the task needs it and it stays in the worktree; otherwise deny it and treat it as a refusal (above). The same `hc read <worker>` output across 30 minutes of waits while `working` is a stall: `hc interrupt <worker>` and record it as exit 124 above.
+6. Before each later `hc send`, `hc read <worker>`: Codex can open a menu (rate limit, model switch) after a turn and still report `done`. Close it with `hc keys <worker> esc`.
+7. Read the reply file (or the session file, for read-only Codex), then `hc kill <worker>` and `hc rm <worker>`. When the session's work is over: `hc kill hub-<word>` and `hc rm hub-<word>`.
+
+- Ktok on Herdr, the total divided by 1000, from the worker's own log (the first line of the `ls -t` below; an empty `grep -l` means no match and ktok is unknown: say so in the note): the newest file that names its worktree, so a parallel worker's log is never read. Codex: `total_tokens` of the last `total_token_usage` in the newest `ls -t $(grep -l '"cwd":"<worktree>"' ~/.codex/sessions/*/*/*/*.jsonl)`. agy: the sum of every `input_tokens` and `output_tokens` in the newest `ls -t $(grep -l '<worktree>/' ~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript_full.jsonl)`.
 
 ## Escalation
 
