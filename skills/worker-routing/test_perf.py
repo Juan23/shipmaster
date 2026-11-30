@@ -23,9 +23,14 @@ class Route(unittest.TestCase):
     def test_neon_stays_the_default_however_many_rows_it_has(self):
         self.assertEqual(routed([row("neon", "medium")] * 3, "coding", 3), "neon-medium")
 
-    def test_a_failed_agy_task_gets_one_try_on_the_other_agy_model(self):
-        self.assertEqual(routed([], "coding", 3, after="neon-medium"), "hydrogen-high")
+    def test_a_failed_external_task_tries_the_other_tool_next(self):
+        self.assertEqual(routed([], "coding", 3, after="neon-medium"), "sol-medium")
+        self.assertEqual(routed([], "coding", 3, after=["neon-medium", "sol-medium"]), "hydrogen-high")
         self.assertEqual(routed([], "coding", 3, after="hydrogen-high"), "neon-medium")
+
+    def test_a_weak_sol_is_stepped_over(self):
+        weak_sol = [dict(row("sol", "medium"), outcome="fail")] * 2
+        self.assertEqual(routed(weak_sol, "coding", 3, after="neon-medium"), "hydrogen-high")
 
     def test_the_retired_hydrogen_medium_name_is_still_accepted_after_a_stall(self):
         self.assertEqual(routed([], "coding", 3, after="hydrogen-medium"), "neon-medium")
@@ -34,18 +39,17 @@ class Route(unittest.TestCase):
         stopped = dict(row("neon", "medium"), outcome="fail", blocker="env")
         self.assertEqual(routed([stopped] * 2, "coding", 3), "neon-medium")
 
-    def test_after_both_agy_models_simple_work_goes_to_haiku_and_the_rest_to_opus_medium(self):
-        self.assertEqual(routed([], "coding", 2, after=perf.AGY), "haiku-medium")
+    def test_after_every_external_tier_simple_work_goes_to_haiku_and_the_rest_to_opus_medium(self):
+        self.assertEqual(routed([], "coding", 2, after=perf.EXTERNAL), "haiku-medium")
         self.assertEqual(routed([], "coding", 2, after="haiku-medium"), "opus-medium")
-        self.assertEqual(routed([], "coding", 3, after=perf.AGY), "opus-medium")
-        self.assertEqual(routed([], "audit", 3, after=perf.AGY), "haiku-medium")
+        self.assertEqual(routed([], "coding", 3, after=perf.EXTERNAL), "opus-medium")
+        self.assertEqual(routed([], "audit", 3, after=perf.EXTERNAL), "haiku-medium")
 
-    def test_cycle_work_harness_work_and_hard_coding_start_on_opus_medium(self):
-        self.assertEqual(routed([], "coding", 3, cycle=True), "opus-medium")
-        self.assertEqual(routed([], "harness-build", 2), "opus-medium")
-        self.assertEqual(routed([], "harness-fix", 3), "opus-medium")
-        self.assertEqual(routed([], "coding", 4.5), "opus-medium")
-        self.assertEqual(routed([], "coding", 3, cycle=True, after="opus-medium"), "opus-high")
+    def test_cycle_work_harness_work_and_hard_coding_go_external_then_opus_medium(self):
+        for type_, c, cycle in (("coding", 3, True), ("harness-build", 2, False), ("harness-fix", 3, False), ("coding", 4.5, False)):
+            self.assertEqual(routed([], type_, c, cycle=cycle), "neon-medium")
+            self.assertEqual(routed([], type_, c, cycle=cycle, after=perf.EXTERNAL), "opus-medium")
+        self.assertEqual(routed([], "coding", 3, cycle=True, after=perf.EXTERNAL + ["opus-medium"]), "opus-high")
 
     def test_sonnet_and_deepseek_never_build(self):
         for c, cycle in ((2, False), (3, False), (3, True), (5, False)):
@@ -57,32 +61,36 @@ class Route(unittest.TestCase):
 
     def test_other_work_keeps_its_ladder(self):
         self.assertEqual(routed([], "bug-diagnosis", 2), "neon-medium")
-        self.assertEqual(routed([], "bug-diagnosis", 4.5), "sonnet-high")
+        self.assertEqual(routed([], "bug-diagnosis", 4.5, after=perf.EXTERNAL), "sonnet-high")
         self.assertEqual(routed([], "bug-diagnosis", 2, after="sonnet-medium"), "sonnet-high")
         self.assertEqual(routed([], "audit", 4.5), "neon-medium")
         self.assertEqual(routed([], "cleanup", 4.5), "neon-medium")
         self.assertEqual(routed([], "cleanup", 3, cycle=True), "neon-medium")
 
-    def test_diagnosis_and_device_runs_get_one_gemini_try_on_neon(self):
+    def test_diagnosis_and_device_runs_try_every_external_tier_then_sonnet(self):
         self.assertEqual(routed([], "device-run", 3), "neon-medium")
-        self.assertEqual(routed([], "bug-diagnosis", 3, after="neon-medium"), "sonnet-high")
-        self.assertEqual(routed([], "device-run", 3, after="neon-medium"), "sonnet-high")
+        self.assertEqual(routed([], "bug-diagnosis", 3, after=perf.EXTERNAL), "sonnet-high")
+        self.assertEqual(routed([], "device-run", 3, after=perf.EXTERNAL), "sonnet-high")
 
     def test_an_escalation_steps_over_a_weak_tier_too(self):
         weak_opus = [dict(row("opus", "medium", "coding", 2), outcome="fail")] * 2
         self.assertEqual(routed(weak_opus, "coding", 2, after="haiku-medium"), "opus-high")
 
-    def test_merges_stay_on_claude(self):
-        self.assertEqual(routed([], "merge", 2), "haiku-medium")
-        self.assertEqual(routed([], "merge", 3), "sonnet-high")
+    def test_merges_go_external_then_claude_and_reviews_stay_on_claude(self):
+        self.assertEqual(routed([], "merge", 2), "neon-medium")
+        self.assertEqual(routed([], "merge", 2, after=perf.EXTERNAL), "haiku-medium")
+        self.assertEqual(routed([], "merge", 3, after=perf.EXTERNAL), "sonnet-high")
+        self.assertEqual(routed([], "review", 3), "sonnet-high")
 
     def test_after_a_retired_tier_a_low_merge_never_drops_below_it(self):
         self.assertEqual(routed([], "merge", 2, after="sonnet-medium"), "sonnet-high")
-        self.assertEqual(routed([], "merge", 2, after="deepseek-high"), "haiku-medium")
+        self.assertEqual(routed([], "merge", 2, after="deepseek-high"), "neon-medium")
 
-    def test_gemini_rows_key_to_their_tiers(self):
+    def test_external_rows_key_to_their_tiers(self):
         self.assertEqual(perf.tier(f"{perf.MODELS['neon']}/medium"), "neon-medium")
         self.assertEqual(perf.tier(f"{perf.MODELS['hydrogen']}/medium"), "hydrogen-medium")
+        self.assertEqual(perf.tier(f"{perf.MODELS['sol']}/high"), "sol-high")
+        self.assertEqual(perf.row_tier(row("sol", "medium")), "sol-medium")
 
 
 class Stats(unittest.TestCase):
@@ -98,14 +106,14 @@ class Add(unittest.TestCase):
     def test_add_accepts_each_new_model(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "log.jsonl")
-            for m in ("deepseek", "hydrogen", "neon"):
+            for m in ("deepseek", "hydrogen", "neon", "sol"):
                 a = SimpleNamespace(model=m, effort="high", type="coding", platform="none", task=m, complexity=2, outcome="pass",
                                     blocker="none", attempts=0, interventions=0, escalated_from=None, escalated_to=None, ktok=1,
                                     wall_min=None, note="t", date=None)
                 with contextlib.redirect_stdout(io.StringIO()):
                     perf.add([], a, p)
             tiers = [perf.tier(f"{r['model']}/{r['effort']}") for r in map(json.loads, open(p))]
-            self.assertEqual(tiers, ["deepseek-high", "hydrogen-high", "neon-high"])
+            self.assertEqual(tiers, ["deepseek-high", "hydrogen-high", "neon-high", "sol-high"])
 
 
 if __name__ == "__main__":
