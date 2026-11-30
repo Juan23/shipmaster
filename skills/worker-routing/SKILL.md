@@ -39,7 +39,7 @@ Retired, never dispatched: `haiku-high`, `opus-low` (owner, 2026-11-02), `haiku-
 
 ## Non-Claude tiers
 
-Run each one in its own worktree, as a background command, one writer per set of files. Check its diff and run the checks yourself: its own report is not proof.
+Run each one in its own worktree, as a background command (inside Herdr, as a live session: see Inside Herdr), one writer per set of files. Check its diff and run the checks yourself: its own report is not proof.
 
 | Tier | Command |
 |---|---|
@@ -58,6 +58,20 @@ Run each one in its own worktree, as a background command, one writer per set of
 - Fail fast: ping the routed model before real work: `agy -p "Run the shell command echo pong and reply with just its output" --model <the routed model> --mode accept-edits --print-timeout 60s < /dev/null` must print `pong`.
 - Quota: both agy tiers share "Gemini Models" in `agy -p /quota`; when it is out, both are out. Codex out of quota or not signed in stops both `sol` tiers. Route `--after` every tier of the tool that is out.
 - A model that fails its ping: record the row with `blocker: env` and route `--after <that tier>`. These are the `env` cases that move up a tier.
+
+### Inside Herdr (owner, 2026-11-30)
+
+Inside Herdr, agy and Codex run as live sessions that you wait on in the foreground, so no background notice is needed; everywhere else, use the commands above unchanged. A session is inside Herdr when `[ -n "${HC_TERMINAL_ID:-}" ] && hc get "$HC_TERMINAL_ID" | grep -q '"state":"live"'` succeeds; run it before each dispatch.
+
+1. Start: `hc run --bg --no-notify --name <worker> --cwd <worktree> agy --model gemini-4-neon-medium --mode accept-edits`, or `... codex -m gpt-6.2-sol -c model_reasoning_effort=medium -s workspace-write -a never -C <worktree>`: the models and modes of the table above.
+2. `hc wait <worker> --timeout 60` until it is `idle`. agy asks to trust each new folder (status `blocked`, while its screen may still show "Signing in"): `hc read <worker>` until the question shows, then `hc keys <worker> enter` on "Yes, I trust this folder".
+3. `hc send <worker> "<task>"`, the brief ending with "Write your final report to <reply file>." The pings, agy brief lines and quota rules above still apply.
+4. Wait with a foreground `hc wait <worker> --timeout 540`, one per Bash call, repeated while it is `working`. It ends on `done`, `blocked`, `error` or exit. With several workers running, `hc wait --children any --timeout 540` ends when the next one does; its `terminal` is that worker's address (`hc get <address>` shows the name).
+5. `blocked`: `hc read <worker>` and answer the dialog. Approve a command only when the task needs it and it stays in the worktree; otherwise deny it and treat it as a refusal (above). A screen unchanged for 30 minutes while `working` is a stall: `hc interrupt <worker>` and record it as exit 124 above.
+6. Before each later `hc send`, `hc read <worker>`: Codex can open a menu (rate limit, model switch) after a turn and still report `done`. Close it with `hc keys <worker> esc`.
+7. Read the reply file, then `hc kill <worker>`.
+
+- Ktok, Codex: `total_tokens` of the last `total_token_usage` in its newest session file under `~/.codex/sessions/`. agy: the sum of every `input_tokens` and `output_tokens` in `transcript_full.jsonl` of the newest conversation folder under `~/.gemini/antigravity-cli/brain/`.
 
 ## Escalation
 
