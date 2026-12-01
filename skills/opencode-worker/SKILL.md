@@ -25,11 +25,11 @@ Reviews and merges never go to DeepSeek: reviews use the merge-reviewer agent in
 cd <worktree>   # opencode has no folder flag: it works in the folder it starts in
 perl -e 'alarm shift; exec @ARGV' 1800 opencode run --standalone --format json \
   -m "opencode-go/deepseek-v4.1-flash#high" "<task>" \
-  < /dev/null > "$SCRATCH/oc-$N.jsonl" 2> "$SCRATCH/oc-$N.err" &   # SCRATCH: the session scratch folder
-echo $! > "$SCRATCH/oc-$N.pid"; wait $!
+  < /dev/null > "$SCRATCH/oc-<n>.jsonl" 2> "$SCRATCH/oc-<n>.err" &   # SCRATCH: the session scratch folder
+echo $! > "$SCRATCH/oc-<n>.pid"; wait $!
 ```
 
-- `N` names the run (1 for a single run, 1 to 10 in a fan-out), so runs at once never share a log or a process id. Below, `oc.jsonl` and `oc.pid` mean that run's files.
+- `<n>` names the run (1 for a single run, 1 to 10 in a fan-out), so runs at once never share a log or a process id. Below, `oc.jsonl`, `oc.err` and `oc.pid` mean that run's files.
 - The `perl` line is a 30-minute hard limit that works on every Mac, where `timeout` is not always installed.
 - Model and effort are fixed: `opencode-go/deepseek-v4.1-flash#high`. The paid `opencode/deepseek-*` models fail with "Insufficient account funds". Always pass `-m`; never rely on defaults.
 - An unknown `#variant` is rejected at once, so a typo cannot silently drop the effort.

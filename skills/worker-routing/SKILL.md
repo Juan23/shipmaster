@@ -32,7 +32,7 @@ Retired, never dispatched: `haiku-high`, `opus-low` (owner, 2026-11-02), `haiku-
 
 ## Dispatch
 
-0. If the task fits a DeepSeek fan-out (tries an automatic check can judge, or 10 pieces), run that instead and skip steps 1 to 3.
+0. If the task fits a DeepSeek fan-out (tries an automatic check can judge, or 10 pieces), do step 1, then run the fan-out in place of steps 2 and 3.
 1. Classify the task's **type** (`audit`, `merge`, `cleanup`, `coding`, `bug-diagnosis`, `harness-build`, `device-run`, `harness-fix`, `review`) and score **complexity** 1.0–5.0, one decimal place (1 = mechanical, 3 = one ticket, 5 = multi-platform harness with unknown root cause). Hold both for the row. `audit` finds facts (research, read-only checks); `design` compares ways to build something and reports options with trade-offs, such as a gremlins design scout. Hosted-harness work splits three ways: `harness-build` writes or changes runner, fixture, or checkpoint code; `device-run` executes a packaged iOS/Android run and reports; `harness-fix` diagnoses a failed run, patches, and reruns. Set `--platform ios|android|both` on any task that touches a device (default `none`); it is recorded for stats and does not change routing. Old rows keep the retired type `hosted-harness`; it shows in stats but `route` and `add` reject it.
 2. `perf.py route --type <type> --complexity <#.#>`. Add `--cycle` when a coding task ends in a staging or device run. It starts on the cheapest tier of the ladder, steps above every tier named in `--after`, and steps over tiers the log shows **weak**.
 3. Spawn with `subagent_type` set to the routed tier, or run the shell command below for a non-Claude tier. Override it only with a reason the log can't see (for example, the task needs a device run the worker must design from scratch), and put that reason in the row's note. Give the worker an attempt cap for device runs.
@@ -49,9 +49,9 @@ It does not fit design work, a check that is slow or done by eye, or a task that
 
 1. Ping once (`opencode-worker`). If the ping fails, record no row and `route` the task as usual.
 2. Start 10 runs in the background, each from inside its own worktree, with its own log files (`opencode-worker`, The call). Tries share one brief; pieces get one piece each. A read-only piece says "change no files" in its brief.
-3. Each worker may run the check it was given inside its worktree; you run the checks on the results a few at a time, as 10 heavy checks at once (a test suite, a build) can run a laptop out of memory.
-4. Tries: take the smallest diff that passes, review it as any worker's output, and delete the other worktrees. Pieces: keep every piece that passes, merge them, and delete their worktrees.
-5. Record one row before you act on the result: `--model deepseek --effort high --attempts 10`, `--ktok` the sum of the `tokens` (input, output and reasoning) of every `step_finish` event over the ten logs, divided by 1000, and a note that starts `fan-out: <n> of 10 passed`. Tries: outcome `pass` when one passed, else `fail`. Pieces: `pass` when all passed, `partial` when some did, else `fail`. `blocker` as in Recording.
+3. Brief each worker to run only a light check (the one target test, lint on its files), never a test suite or a build. You run the heavy checks on the results, a few at a time, as 10 at once can run a laptop out of memory.
+4. Record one row before you act on the result, as in Recording, with the type and complexity from Dispatch step 1 and `--model deepseek --effort high --attempts 10`. `--ktok`: the sum of the `tokens` (input, output and reasoning) of every `step_finish` event over the ten logs, divided by 1000 and rounded to a whole number. Note: start it `fan-out: <n> of 10 passed`. Tries: outcome `pass` when one passed, else `fail`. Pieces: `pass` when all passed, `partial` when some did, else `fail`.
+5. Tries: take the smallest diff that passes, review it as any worker's output, and delete the other worktrees. Pieces: keep every piece that passes, merge them, and delete their worktrees.
 6. Then `route` what is left: a task no try passed, or each piece that failed.
 
 ## Non-Claude tiers
@@ -74,7 +74,7 @@ Run each one in its own worktree, as a background command (when Herdr runs, as a
 - agy Ktok: `total_tokens` in the last event of the stream log, in thousands. agy needs `--print-timeout 0` and `stream-json`: plain `json` writes nothing until the end, which the stall check reads as silence.
 - Fail fast: ping the routed model before real work: `agy -p "Run the shell command echo pong and reply with just its output" --model <the routed model> --mode accept-edits --print-timeout 60s < /dev/null` must print `pong`.
 - Quota: both agy tiers share "Gemini Models" in `agy -p /quota`; when it is out, both are out. Codex out of quota or not signed in stops both `sol` tiers. Route `--after` every tier of the tool that is out.
-- A model that fails its ping: record the row with `blocker: env` and route `--after <that tier>`. These are the `env` cases that move up a tier.
+- A routed tier whose model fails its ping (a DeepSeek fan-out records no row): record the row with `blocker: env` and route `--after <that tier>`. These are the `env` cases that move up a tier.
 
 ### Herdr (owner, 2026-11-30)
 
