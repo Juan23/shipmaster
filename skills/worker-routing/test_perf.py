@@ -32,6 +32,10 @@ class Route(unittest.TestCase):
         weak_sol = [dict(row("sol", "medium"), outcome="fail")] * 2
         self.assertEqual(routed(weak_sol, "coding", 3, after="neon-medium"), "hydrogen-high")
 
+    def test_fan_out_rows_are_no_evidence_for_a_single_worker(self):
+        fan_out = [dict(row("hydrogen", "high"), outcome="fail", note="fan-out: 0 of 5 passed")] * 2
+        self.assertEqual(routed(fan_out, "coding", 3, after=["neon-medium", "sol-medium"]), "hydrogen-high")
+
     def test_the_retired_hydrogen_medium_name_is_still_accepted_after_a_stall(self):
         self.assertEqual(routed([], "coding", 3, after="hydrogen-medium"), "neon-medium")
 

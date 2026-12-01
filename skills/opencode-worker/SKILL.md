@@ -1,19 +1,18 @@
 ---
 name: opencode-worker
-description: Run opencode (DeepSeek) headless, as the attack-round attackers or a worker-routing fan-out of 10, and tell whether a run is done, stuck, looping, idle or never started. Load before any `opencode run` call that does real work.
+description: Run opencode (DeepSeek) headless, as the attack-round attackers, and tell whether a run is done, stuck, looping, idle or never started. Load before any `opencode run` call that does real work.
 ---
 
 # opencode worker
 
-## Roles (owner, 2026-11-19; fan-out 2026-12-01)
+## Roles (owner, 2026-11-19)
 
-`worker-routing` picks every worker. DeepSeek runs as the `attack-round` attackers, and as a fan-out of 10 workers, either 10 tries at one task or one piece each of a task split in 10 (owner, 2026-12-01; `worker-routing`, DeepSeek fan-out).
+`worker-routing` picks every worker. DeepSeek runs as the `attack-round` attackers only; it does not build.
 
 | Role | Who | Does |
 |---|---|---|
 | Orchestrator | Claude (this session) | Splits the work, briefs the worker, watches it, checks its result. |
 | Attacker | DeepSeek via opencode | Reads a committed branch and reports findings, run by `attack-round.sh`. |
-| Fan-out worker | 10 DeepSeek runs via opencode | Each, in its own worktree, tries the task (an automatic check picks the winner) or does one piece of it. |
 | Reviewer | Claude | `/code-review` and `/ponytail-review` on the PR, before merge. |
 | Merger | agy or Codex, then Claude | Merges branches and PRs. |
 
@@ -29,7 +28,7 @@ perl -e 'alarm shift; exec @ARGV' 1800 opencode run --standalone --format json \
 echo $! > "$SCRATCH/oc-<n>.pid"; wait $!
 ```
 
-- `<n>` names the run (1 for a single run, 1 to 10 in a fan-out), so runs at once never share a log or a process id. Below, `oc.jsonl`, `oc.err` and `oc.pid` mean that run's files.
+- `<n>` names the run, so runs at once never share a log or a process id. Below, `oc.jsonl`, `oc.err` and `oc.pid` mean that run's files.
 - The `perl` line is a 30-minute hard limit that works on every Mac, where `timeout` is not always installed.
 - Model and effort are fixed: `opencode-go/deepseek-v4.1-flash#high`. The paid `opencode/deepseek-*` models fail with "Insufficient account funds". Always pass `-m`; never rely on defaults.
 - An unknown `#variant` is rejected at once, so a typo cannot silently drop the effort.
@@ -43,7 +42,7 @@ echo $! > "$SCRATCH/oc-<n>.pid"; wait $!
 
 ## Before real work
 
-Ping: `perl -e 'alarm shift; exec @ARGV' 120 opencode run --standalone -m "opencode-go/deepseek-v4.1-flash#high" "Reply with just: pong" < /dev/null`. Anything but `pong` is a setup failure: report it and do not send the task to DeepSeek. A fan-out then goes to `route` (`worker-routing`).
+Ping: `perl -e 'alarm shift; exec @ARGV' 120 opencode run --standalone -m "opencode-go/deepseek-v4.1-flash#high" "Reply with just: pong" < /dev/null`. Anything but `pong` is a setup failure: report it and do not send the task to DeepSeek.
 
 ## States and what to do
 

@@ -151,7 +151,8 @@ def route(rows, a):
     ev = collections.defaultdict(list)
     for r in rows:
         t = row_tier(r)
-        if r["type"] == a.type and r.get("blocker") != "env" and t in ladder and abs((r.get("complexity") or 0) - a.complexity) <= 1.0:
+        fan_out = (r.get("note") or "").startswith("fan-out:")  # one pass of several tries says little of one worker
+        if r["type"] == a.type and r.get("blocker") != "env" and not fan_out and t in ladder and abs((r.get("complexity") or 0) - a.complexity) <= 1.0:
             ev[t].append(r)
     val = lambda r: max({"pass": 1, "partial": 0.5}.get(r["outcome"], 0) - 0.5 * (r["task"] in reworked), 0)
     score = {t: sum(val(r) for r in v) / len(v) for t, v in ev.items()}
