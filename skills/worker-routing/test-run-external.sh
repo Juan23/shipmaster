@@ -20,6 +20,10 @@ RUN_EXTERNAL_UNIT=1 "$RUN" "$T/silent.log" 2 sleep 41.5; code=$?
 [ "$code" = 124 ] && grep -q "no output for" "$T/silent.log" && pass "a silent command is stopped with 124" || fail "silent command exit $code"
 pgrep -f "sleep 41.5" >/dev/null && fail "a stalled command was left running" || pass "a stalled command is stopped"
 
+start=$SECONDS
+RUN_EXTERNAL_UNIT=1 "$RUN" "$T/never.log" 0 sleep 3; code=$?
+[ "$code" = 0 ] && [ $((SECONDS - start)) -ge 3 ] && pass "a stall limit of 0 never stops a silent command" || fail "limit 0 gave exit $code after $((SECONDS - start))s"
+
 RUN_EXTERNAL_UNIT=1 "$RUN" "$T/stopped.log" 60 sleep 42.5 &
 w=$!
 sleep 2; kill -TERM "$w"; wait "$w" 2>/dev/null; sleep 1
