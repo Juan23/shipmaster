@@ -1,18 +1,19 @@
 ---
 name: opencode-worker
-description: Run opencode (DeepSeek) headless, as the attack-round attackers, and tell whether a run is done, stuck, looping, idle or never started. Load before any `opencode run` call that does real work.
+description: Run opencode (DeepSeek) headless, as the attack-round attackers or a worker-routing fan-out of 10, and tell whether a run is done, stuck, looping, idle or never started. Load before any `opencode run` call that does real work.
 ---
 
 # opencode worker
 
 ## Roles (owner, 2026-11-19)
 
-`worker-routing` picks every worker. DeepSeek runs as the `attack-round` attackers only; it does not build (owner, 2026-11-21).
+`worker-routing` picks every worker. DeepSeek runs as the `attack-round` attackers, and builds only as a fan-out of 10 tries on one task (owner, 2026-12-01; `worker-routing`, DeepSeek fan-out).
 
 | Role | Who | Does |
 |---|---|---|
 | Orchestrator | Claude (this session) | Splits the work, briefs the worker, watches it, checks its result. |
 | Attacker | DeepSeek via opencode | Reads a committed branch and reports findings, run by `attack-round.sh`. |
+| Fan-out builder | 10 DeepSeek runs via opencode | Each tries the task in its own worktree; an automatic check picks the winner. |
 | Reviewer | Claude | `/code-review` and `/ponytail-review` on the PR, before merge. |
 | Merger | agy or Codex, then Claude | Merges branches and PRs. |
 

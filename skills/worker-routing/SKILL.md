@@ -25,10 +25,10 @@ Owner, 2026-11-29. `route` builds the ladder for each task and prints it:
 - `neon-medium` and `hydrogen-high` are agy (Gemini) and share one quota; `sol-medium` and `sol-high` are Codex (`gpt-6.2-sol`). The ladder alternates the two tools, so a task that stalls on one tries the other next.
 - Owner, 2026-11-30: the two tools check each other. A Neon build is attacked and triaged by Sol, and a Sol build by Neon (`attack-round`).
 - `route` never sends work to a tier the log shows weak for it, so a weak external tier is stepped over near that complexity.
-- `sonnet-high` and DeepSeek do not build. DeepSeek is an attacker only (`attack-round`).
+- `sonnet-high` does not build. DeepSeek builds only as a fan-out of 10 (below) and attacks in `attack-round`; `route` never picks it.
 - PR reviews use the merge-reviewer agent, not a tier (rule 4).
 
-Retired, never dispatched: `haiku-high`, `opus-low` (owner, 2026-11-02), `haiku-xhigh` (2026-10-22), `sonnet-medium` (2026-11-19), `hydrogen-medium` and `deepseek-high` (both 2026-11-21). `route --after` accepts a retired tier and steps above it. Old rows stay in `stats`.
+Retired, never dispatched: `haiku-high`, `opus-low` (owner, 2026-11-02), `haiku-xhigh` (2026-10-22), `sonnet-medium` (2026-11-19), `hydrogen-medium` (2026-11-21). `route --after` accepts a retired tier and steps above it. Old rows stay in `stats`.
 
 ## Dispatch
 
@@ -36,6 +36,21 @@ Retired, never dispatched: `haiku-high`, `opus-low` (owner, 2026-11-02), `haiku-
 2. `perf.py route --type <type> --complexity <#.#>`. Add `--cycle` when a coding task ends in a staging or device run. It starts on the cheapest tier of the ladder, steps above every tier named in `--after`, and steps over tiers the log shows **weak**.
 3. Spawn with `subagent_type` set to the routed tier, or run the shell command below for a non-Claude tier. Override it only with a reason the log can't see (for example, the task needs a device run the worker must design from scratch), and put that reason in the row's note. Give the worker an attempt cap for device runs.
 4. **Owner default for every PR review**: spawn `merge-reviewer` on the open PR, whatever `route` returns, even at c5. It runs the current Opus model at high effort; record the row with `--model opus --effort high`, type `review`, and start its note with `owner-default review:`. The review gate accepts only this agent, and one fixed reviewer makes the review rows a measure of that reviewer.
+
+## DeepSeek fan-out (owner, 2026-12-01)
+
+Wherever 10 cheap workers can help, spawn 10 DeepSeek Flash workers at once in place of one routed worker. Ten weak tries beat one strong one when:
+
+- a fast, automatic check picks the winner: a failing test to make pass, lint or type errors, a score that runs in minutes; or
+- the work splits into 10 different pieces: searches, audits of different files, separate small fixes.
+
+It does not fit design work, a check that is slow or done by eye, or a task that needs one insight: ten tries of one model share its blind spots. Those go to `route`.
+
+1. Ping once (`opencode-worker`). If the ping fails, `route` the task as usual.
+2. Start 10 `opencode run` calls (`opencode-worker`, model `opencode-go/deepseek-v4.1-flash#high`) in the background, each in its own worktree, with the same brief or one piece each.
+3. Run the check on each finished attempt. Run heavy checks (a test suite, a build) a few at a time, as 10 at once can run a laptop out of memory. Take the smallest diff that passes, review it as any worker's output, and delete the other worktrees.
+4. If no attempt passes, `route` the task as usual.
+5. Record one row for the whole fan-out: `--model deepseek --effort high --attempts 10`, outcome `pass` when an attempt passed, `--ktok` the sum of every `step_finish` event's `tokens` (input, output and reasoning) over the ten runs, and a note that starts `fan-out: <n> of 10 passed`.
 
 ## Non-Claude tiers
 
