@@ -51,7 +51,7 @@ class Route(unittest.TestCase):
             self.assertEqual(routed([], type_, c, cycle=cycle, after=perf.EXTERNAL), "opus-medium")
         self.assertEqual(routed([], "coding", 3, cycle=True, after=perf.EXTERNAL + ["opus-medium"]), "opus-high")
 
-    def test_sonnet_and_deepseek_never_build(self):
+    def test_route_never_sends_builds_to_sonnet_or_deepseek(self):
         for c, cycle in ((2, False), (3, False), (3, True), (5, False)):
             tier, seen = routed([], "coding", c, cycle=cycle), []
             while tier not in seen:

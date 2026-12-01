@@ -2,7 +2,7 @@
 
 Claude Code skills and worker agents: workers picked from a performance log, and DeepSeek and Gemini attackers alongside the Claude merge-reviewer.
 
-- **opencode-worker** runs DeepSeek through opencode as the read-only attackers of `attack-round`. It tells whether a run is done, stuck, looping or never started.
+- **opencode-worker** runs DeepSeek through opencode as the read-only attackers of `attack-round`, and as 10 workers at once: 10 tries an automatic check can judge, or 10 pieces of one task. It tells whether a run is done, stuck, looping or never started.
 - **attack-round** runs cheap read-only reviewers (DeepSeek attackers and agy Gemini) on a committed branch at the same time as the Claude `merge-reviewer`, each with a 20-minute limit, picks a model other than the builder's where it can, and collects what they find.
 - **worker-routing** picks the model and effort for every worker (builds, fixes, reviewers, merges, audits), from a log of how each tier did on earlier tasks, and adds to that log when the worker finishes.
 
@@ -15,7 +15,7 @@ python3 ~/.claude/skills/worker-routing/perf.py route --type coding --complexity
 python3 ~/.claude/skills/worker-routing/perf.py stats
 ```
 
-Every type of work but review starts on the external tools, run from the shell: agy (Gemini) and Codex (GPT-6.2-Sol), in the order `neon-medium`, `sol-medium`, `hydrogen-high`, `sol-high`. Then simple work falls back to `haiku-medium`; bug diagnosis, design, device runs and merges go to `sonnet-high`; the rest goes to `opus-medium`, `opus-high` and `opus-xhigh`. Reviews start on `sonnet-high`. Sonnet and DeepSeek do not build. In the attack round, a Neon build faces a Sol attacker and a Sol build faces Neon. PR reviews run on the `merge-reviewer` agent, which the review gate requires. The Claude tiers are subagent definitions in `agents/`. `skills/worker-routing/SKILL.md` has the full routing rules.
+Every type of work but review starts on the external tools, run from the shell: agy (Gemini) and Codex (GPT-6.2-Sol), in the order `neon-medium`, `sol-medium`, `hydrogen-high`, `sol-high`. Then simple work falls back to `haiku-medium`; bug diagnosis, design, device runs and merges go to `sonnet-high`; the rest goes to `opus-medium`, `opus-high` and `opus-xhigh`. Reviews start on `sonnet-high`. Sonnet does not build. Where 10 cheap tries can help (an automatic check picks the winner, or the work splits into 10 pieces), 10 DeepSeek Flash workers take the task at once instead. In the attack round, a Neon build faces a Sol attacker and a Sol build faces Neon. PR reviews run on the `merge-reviewer` agent, which the review gate requires. The Claude tiers are subagent definitions in `agents/`. `skills/worker-routing/SKILL.md` has the full routing rules.
 
 The log has one JSON line per worker and per rework, and is shared by every project on the machine: `~/.claude/skills/worker-routing/agent-performance-log.jsonl`. It never goes in this repo, and `.gitignore` blocks it if it ends up here.
 
