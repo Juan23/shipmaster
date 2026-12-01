@@ -7,7 +7,7 @@ description: Run opencode (DeepSeek) headless, as the attack-round attackers, an
 
 ## Roles (owner, 2026-11-19)
 
-`worker-routing` picks every worker. DeepSeek runs as the `attack-round` attackers only; it does not build (owner, 2026-12-01: cheap fan-outs use Hydrogen and Haiku, `worker-routing`).
+`worker-routing` picks every worker. DeepSeek runs as the `attack-round` attackers only; it does not build.
 
 | Role | Who | Does |
 |---|---|---|

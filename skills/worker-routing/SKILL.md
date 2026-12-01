@@ -40,7 +40,7 @@ Retired, never dispatched: `haiku-high`, `opus-low` (owner, 2026-11-02), `haiku-
 
 ## Cheap fan-out (owner, 2026-12-01)
 
-Wherever 10 cheap workers can help, spawn 10 at once in place of one routed worker: 5 agy Hydrogen (`hydrogen-high`) and 5 Haiku (`haiku-medium`). Two models do not share one blind spot, and the load spreads over two quotas. It fits two shapes of work:
+Wherever 10 cheap workers can help, spawn 10 at once in place of one routed worker: 5 agy Hydrogen (`hydrogen-high`) and 5 Haiku (`haiku-medium`). It fits two shapes of work:
 
 - **Tries**: a fast, automatic check picks the winner (a failing test to make pass, lint or type errors, a score that runs in minutes). Ten tries raise the odds that one passes.
 - **Pieces**: the work splits into 10 separate pieces (searches, audits of different files, separate small fixes), one per worker.
@@ -48,12 +48,12 @@ Wherever 10 cheap workers can help, spawn 10 at once in place of one routed work
 It does not fit design work, a check that is slow or done by eye, or a task that needs one insight. Those go to `route`.
 
 1. Ping Hydrogen (Non-Claude tiers). If agy fails its ping or is out of quota, all 10 workers are Haiku.
-2. Start the Hydrogen runs in the background, each from its own worktree with its own log (Non-Claude tiers; their briefs carry agy's command rules there). Start the Haiku workers as `haiku-medium` subagents with `isolation: "worktree"`. Tries share one brief; pieces get one piece each. A read-only piece says "change no files" in its brief.
+2. Start the Hydrogen runs in the background, each from its own worktree with its own log (Non-Claude tiers; their briefs carry agy's command rules there), with a stall limit of 120 minutes so your check in step 4 comes before `run-external.sh` stops a run. Start the Haiku workers as `haiku-medium` subagents with `isolation: "worktree"`. Tries share one brief; pieces get one piece each. A read-only piece says "change no files" in its brief.
 3. Brief each worker to run only a light check (the one target test, lint on its files), never a test suite or a build. You run the heavy checks on the results, a few at a time, as 10 at once can run a laptop out of memory.
-4. A silent worker is not a stuck one: a long test or long thinking sends no events. Before you act on silence, look at the worker's processes and CPU, then let it finish or take the work over. Never restart or stop a worker on a timer.
-5. Record one row per model before you act on the result, as in Recording, with the type and complexity from Dispatch step 1: `--model hydrogen --effort high` and `--model haiku --effort medium`, each with `--attempts` its number of workers and a note that starts `fan-out: <n> of <its workers> passed`. Tries: outcome `pass` when one of that model's tries passed, else `fail`. Pieces: `pass` when all its pieces passed, `partial` when some did, else `fail`.
+4. A silent worker is not a stuck one: a long test or long thinking sends no events. When a Hydrogen log has been quiet for 10 minutes, look at the run's processes and CPU, then let it finish or take the work over; never restart or stop it on a timer. A Haiku subagent runs inside this session: wait for its notification.
+5. Record one row per model before you act on the result, as in Recording, with the type and complexity from Dispatch step 1: `--model hydrogen --effort high` and `--model haiku --effort medium`, each with `--task "<task> [<model>]"` (so rework is charged to the model whose work was kept), `--attempts` its number of workers, `--ktok` the sum over its workers (Haiku `subagent_tokens`, agy `total_tokens`) divided by 1000 and rounded to a whole number, and a note that starts `fan-out: <n> of <its workers> passed` (`route` leaves such rows out). A DeepSeek fan-out from before this rule records `--model deepseek --effort high` the same way. Tries: outcome `pass` when one of that model's tries passed, else `fail`. Pieces: `pass` when all its pieces passed, `partial` when some did, else `fail`.
 6. Tries: take the smallest diff that passes, review it as any worker's output, and delete the other worktrees. Pieces: keep every piece that passes, merge them, and delete their worktrees.
-7. Then `route` what is left: a task no try passed, or each piece that failed.
+7. Then `route` what is left, `--after` every model whose tries or pieces failed (`hydrogen-high`, `haiku-medium`): a task no try passed, or each piece that failed.
 
 ## Non-Claude tiers
 
@@ -75,7 +75,7 @@ Run each one in its own worktree, as a background command (when Herdr runs, as a
 - agy Ktok: `total_tokens` in the last event of the stream log, in thousands. agy needs `--print-timeout 0` and `stream-json`: plain `json` writes nothing until the end, which the stall check reads as silence.
 - Fail fast: ping the routed model before real work: `agy -p "Run the shell command echo pong and reply with just its output" --model <the routed model> --mode accept-edits --print-timeout 60s < /dev/null` must print `pong`.
 - Quota: both agy tiers share "Gemini Models" in `agy -p /quota`; when it is out, both are out. Codex out of quota or not signed in stops both `sol` tiers. Route `--after` every tier of the tool that is out.
-- A routed tier whose model fails its ping (in a cheap fan-out, a failed Hydrogen ping makes all 10 workers Haiku, with no Hydrogen row): record the row with `blocker: env` and route `--after <that tier>`. These are the `env` cases that move up a tier.
+- Outside a fan-out (step 1 there), a routed tier whose model fails its ping: record the row with `blocker: env` and route `--after <that tier>`. These are the `env` cases that move up a tier.
 
 ### Herdr (owner, 2026-11-30)
 
@@ -86,7 +86,7 @@ When Herdr's service runs, in or out of a Herdr terminal, agy and Codex run as l
 2. `hc wait <worker> --timeout 60` until it is `idle`. agy asks to trust each new folder (status `blocked`, while its screen may still show "Signing in"): `hc read <worker>` until the question shows, then `hc keys <worker> enter` on "Yes, I trust this folder".
 3. `hc send <worker> "<task>"`, the brief ending with "Write your final report to <reply file>." A read-only Codex cannot write files: end its brief with "End with your final report." and read it as the last `last_agent_message` (a `task_complete` event) in its session file, found as for Ktok below; the screen keeps only the end of a long report. The pings, agy brief lines and quota rules above still apply.
 4. Wait with a foreground `hc wait --children any hub-<word> --timeout 540`, one per Bash call with the Bash `timeout` set to 600000, repeated while a worker is `working`. It ends when the next worker is `done`, `blocked`, in `error` or exits; its `terminal` is that worker's address (`hc get <address>` shows the name).
-5. `blocked`: `hc read <worker>` and answer the dialog. Approve a command only when the task needs it and it stays in the worktree; otherwise deny it and treat it as a refusal (above). The same `hc read <worker>` output across 30 minutes of waits while `working` is a stall: `hc interrupt <worker>` and record it as exit 124 above.
+5. `blocked`: `hc read <worker>` and answer the dialog. Approve a command only when the task needs it and it stays in the worktree; otherwise deny it and treat it as a refusal (above). The same `hc read <worker>` output across 30 minutes of waits while `working` may be a stall: look at the worker's processes and CPU first (Cheap fan-out, step 4), and only when they are idle, `hc interrupt <worker>` and record it as exit 124 above.
 6. Before each later `hc send`, `hc read <worker>`: Codex can open a menu (rate limit, model switch) after a turn and still report `done`. Close it with `hc keys <worker> esc`.
 7. Read the reply file (or the session file, for read-only Codex), then `hc kill <worker>` and `hc rm <worker>`. When the session's work is over: `hc kill hub-<word>` and `hc rm hub-<word>`.
 
