@@ -2,7 +2,7 @@
 
 Claude Code skills and worker agents: workers picked from a performance log, and DeepSeek and Gemini attackers alongside the Claude merge-reviewer.
 
-- **opencode-worker** runs DeepSeek through opencode as the read-only attackers of `attack-round`, and as 10 builders at once on a task an automatic check can judge. It tells whether a run is done, stuck, looping or never started.
+- **opencode-worker** runs DeepSeek through opencode as the read-only attackers of `attack-round`, and as 10 workers at once: 10 tries an automatic check can judge, or 10 pieces of one task. It tells whether a run is done, stuck, looping or never started.
 - **attack-round** runs cheap read-only reviewers (DeepSeek attackers and agy Gemini) on a committed branch at the same time as the Claude `merge-reviewer`, each with a 20-minute limit, picks a model other than the builder's where it can, and collects what they find.
 - **worker-routing** picks the model and effort for every worker (builds, fixes, reviewers, merges, audits), from a log of how each tier did on earlier tasks, and adds to that log when the worker finishes.
 

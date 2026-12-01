@@ -5,11 +5,11 @@ description: "Use before dispatching any worker (Agent tool or shell: builds, fi
 
 Every worker dispatch is a **routing** decision backed by the performance log, and every finished worker adds one **row** to it. Route to the cheapest tier the evidence doesn't rule out.
 
-Tool: `python3 ~/.claude/skills/worker-routing/perf.py` — `route` before a dispatch, `add` after it, `rework` when its output later needs another build or test cycle, `stats` only when the user asks for statistics. The log is shared by every project (`~/.claude/skills/worker-routing/agent-performance-log.jsonl`), append-only, and owned by the tool: one `route` call and one `add` call per worker, one `rework` call per defect found later, nothing else touches the file.
+Tool: `python3 ~/.claude/skills/worker-routing/perf.py` — `route` before a dispatch, `add` after it, `rework` when its output later needs another build or test cycle, `stats` only when the user asks for statistics. The log is shared by every project (`~/.claude/skills/worker-routing/agent-performance-log.jsonl`), append-only, and owned by the tool: one `route` call and one `add` call per worker (one `add` for a whole DeepSeek fan-out, which skips `route`), one `rework` call per defect found later, nothing else touches the file.
 
 ## Which work comes here (owner, 2026-11-29)
 
-Every dispatch is routed here: builds, fixes and check runs, reviews (rule 4), merges, audits, diagnosis, device runs and design work. The external tiers go first on every type but review: agy (Gemini) and Codex (GPT-6.2-Sol), to use their limits before Claude's. Claude is for reviews; it takes other work only when both external tools are out of quota or have failed the task. Both external tools run from the shell; the Claude tiers are subagents.
+Every dispatch is routed here: builds, fixes and check runs, reviews (rule 4), merges, audits, diagnosis, device runs and design work. Work that fits a DeepSeek fan-out (below) goes there first. Otherwise the external tiers go first on every type but review: agy (Gemini) and Codex (GPT-6.2-Sol), to use their limits before Claude's. Claude is for reviews; it takes other work only when both external tools are out of quota or have failed the task. Both external tools run from the shell; the Claude tiers are subagents.
 
 ## Tiers
 
@@ -32,6 +32,7 @@ Retired, never dispatched: `haiku-high`, `opus-low` (owner, 2026-11-02), `haiku-
 
 ## Dispatch
 
+0. If the task fits a DeepSeek fan-out (tries an automatic check can judge, or 10 pieces), run that instead and skip steps 1 to 3.
 1. Classify the task's **type** (`audit`, `merge`, `cleanup`, `coding`, `bug-diagnosis`, `harness-build`, `device-run`, `harness-fix`, `review`) and score **complexity** 1.0–5.0, one decimal place (1 = mechanical, 3 = one ticket, 5 = multi-platform harness with unknown root cause). Hold both for the row. `audit` finds facts (research, read-only checks); `design` compares ways to build something and reports options with trade-offs, such as a gremlins design scout. Hosted-harness work splits three ways: `harness-build` writes or changes runner, fixture, or checkpoint code; `device-run` executes a packaged iOS/Android run and reports; `harness-fix` diagnoses a failed run, patches, and reruns. Set `--platform ios|android|both` on any task that touches a device (default `none`); it is recorded for stats and does not change routing. Old rows keep the retired type `hosted-harness`; it shows in stats but `route` and `add` reject it.
 2. `perf.py route --type <type> --complexity <#.#>`. Add `--cycle` when a coding task ends in a staging or device run. It starts on the cheapest tier of the ladder, steps above every tier named in `--after`, and steps over tiers the log shows **weak**.
 3. Spawn with `subagent_type` set to the routed tier, or run the shell command below for a non-Claude tier. Override it only with a reason the log can't see (for example, the task needs a device run the worker must design from scratch), and put that reason in the row's note. Give the worker an attempt cap for device runs.
@@ -39,18 +40,19 @@ Retired, never dispatched: `haiku-high`, `opus-low` (owner, 2026-11-02), `haiku-
 
 ## DeepSeek fan-out (owner, 2026-12-01)
 
-Wherever 10 cheap workers can help, spawn 10 DeepSeek Flash workers at once in place of one routed worker. Ten weak tries beat one strong one when:
+Wherever 10 cheap workers can help, spawn 10 DeepSeek workers (`opencode-worker`) at once in place of one routed worker. It fits two shapes of work:
 
-- a fast, automatic check picks the winner: a failing test to make pass, lint or type errors, a score that runs in minutes; or
-- the work splits into 10 different pieces: searches, audits of different files, separate small fixes.
+- **Tries**: a fast, automatic check picks the winner (a failing test to make pass, lint or type errors, a score that runs in minutes). Ten tries raise the odds that one passes.
+- **Pieces**: the work splits into 10 separate pieces (searches, audits of different files, separate small fixes), one per worker.
 
 It does not fit design work, a check that is slow or done by eye, or a task that needs one insight: ten tries of one model share its blind spots. Those go to `route`.
 
-1. Ping once (`opencode-worker`). If the ping fails, `route` the task as usual.
-2. Start 10 `opencode run` calls (`opencode-worker`, model `opencode-go/deepseek-v4.1-flash#high`) in the background, each in its own worktree, with the same brief or one piece each.
-3. Run the check on each finished attempt. Run heavy checks (a test suite, a build) a few at a time, as 10 at once can run a laptop out of memory. Take the smallest diff that passes, review it as any worker's output, and delete the other worktrees.
-4. If no attempt passes, `route` the task as usual.
-5. Record one row for the whole fan-out: `--model deepseek --effort high --attempts 10`, outcome `pass` when an attempt passed, `--ktok` the sum of every `step_finish` event's `tokens` (input, output and reasoning) over the ten runs, and a note that starts `fan-out: <n> of 10 passed`.
+1. Ping once (`opencode-worker`). If the ping fails, record no row and `route` the task as usual.
+2. Start 10 runs in the background, each from inside its own worktree, with its own log files (`opencode-worker`, The call). Tries share one brief; pieces get one piece each. A read-only piece says "change no files" in its brief.
+3. Each worker may run the check it was given inside its worktree; you run the checks on the results a few at a time, as 10 heavy checks at once (a test suite, a build) can run a laptop out of memory.
+4. Tries: take the smallest diff that passes, review it as any worker's output, and delete the other worktrees. Pieces: keep every piece that passes, merge them, and delete their worktrees.
+5. Record one row before you act on the result: `--model deepseek --effort high --attempts 10`, `--ktok` the sum of the `tokens` (input, output and reasoning) of every `step_finish` event over the ten logs, divided by 1000, and a note that starts `fan-out: <n> of 10 passed`. Tries: outcome `pass` when one passed, else `fail`. Pieces: `pass` when all passed, `partial` when some did, else `fail`. `blocker` as in Recording.
+6. Then `route` what is left: a task no try passed, or each piece that failed.
 
 ## Non-Claude tiers
 
@@ -106,7 +108,7 @@ python3 ~/.claude/skills/worker-routing/perf.py add --model sol --effort medium 
 
 - `ktok`: exact `subagent_tokens` from the task-notification `<usage>`, in thousands.
 - `blocker`: `model` when the worker's reasoning or harness code failed it; `env` when the device, host, network, or staging state did; `none` otherwise.
-- `attempts`: device runs or retries used. `interventions`: orchestrator messages that redirected or unblocked it.
+- `attempts`: device runs or retries used; 10 for a DeepSeek fan-out. `interventions`: orchestrator messages that redirected or unblocked it.
 - `--escalated-from`/`--escalated-to`: tier names, set on both rows of a hand-off. `--wall-min` when known.
 
 Done when `add` reports the appended row.
