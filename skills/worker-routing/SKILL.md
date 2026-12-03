@@ -22,14 +22,14 @@ Every dispatch is routed here: builds, fixes and check runs, reviews (rule 4), m
 | Work | Routing order |
 |---|---|
 | Reviews | `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh` (PR reviews are always `merge-reviewer`, rule 4) |
-| Merges | Below c2.5, `hydrogen-high` → `neon-medium` → Claude fallback. Otherwise, `neon-medium` → `hydrogen-high` → Claude fallback. Merges need `.git` writes, which Sol's sandbox blocks. |
+| Merges, device runs, harness fixes | Below c2.5, `hydrogen-high` → `neon-medium` → Claude fallback. Otherwise, `neon-medium` → `hydrogen-high` → Claude fallback. They write to `.git`, `~/.gradle` or `~/.maestro`, which Sol's sandbox blocks (tested 2026-12-03). |
 | Cheap work (audits, plus cleanup and coding below c2.5) | `hydrogen-high` → `sol-medium` → `neon-medium` → `sol-high` → Claude fallback |
 | All other work | `sol-medium` → `neon-medium` → `sol-high` → Claude fallback |
 | Claude fallback | `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh` |
 
 - `neon-medium` and `hydrogen-high` share one agy quota. Sol has its own Codex quota.
 - `route` steps past a tier the log shows as weak when a later tier is available.
-- Claude comes after the Sol and agy tiers on the task's ladder. Fall back to Claude when those tiers are down, out of quota, or have all stalled on the task.
+- Claude comes after the Sol and agy tiers on the task's ladder. Fall back to Claude when those tiers are down, out of quota, weak in the log, or have all stalled on the task.
 - When every tier on a worker task's ladder has been tried, including Claude, `route` prints `none`. Tell the owner.
 - PR reviews use the merge-reviewer agent, not a tier (rule 4).
 

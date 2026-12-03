@@ -26,14 +26,17 @@ class Route(unittest.TestCase):
             self.assert_route_ladder(type_, c, ["hydrogen-high", "sol-medium", "neon-medium", "sol-high"])
 
     def test_other_work_starts_on_sol_medium_then_neon_then_sol_high(self):
-        for type_, c in (("coding", 2.5), ("cleanup", 3), ("bug-diagnosis", 2), ("design", 3),
-                         ("device-run", 3), ("harness-build", 2), ("harness-fix", 3)):
+        for type_, c in (("coding", 2.5), ("cleanup", 3), ("bug-diagnosis", 2), ("design", 3), ("harness-build", 2)):
             self.assert_route_ladder(type_, c, ["sol-medium", "neon-medium", "sol-high"])
 
     def test_merges_use_hydrogen_then_neon_when_cheap_and_reverse_when_not(self):
         self.assert_route_ladder("merge", 2.4, ["hydrogen-high", "neon-medium"])
         self.assert_route_ladder("merge", 2.5, ["neon-medium", "hydrogen-high"])
         self.assertEqual(routed([], "merge", 2.5, after=["sol-medium", "sol-high"]), "neon-medium")
+
+    def test_device_work_skips_sol(self):
+        self.assert_route_ladder("device-run", 3, ["neon-medium", "hydrogen-high"])
+        self.assert_route_ladder("harness-fix", 3, ["neon-medium", "hydrogen-high"])
 
     def test_reviews_stay_on_sonnet_then_opus(self):
         self.assert_route_ladder("review", 3, ["sonnet-high", "opus-medium", "opus-high", "opus-xhigh"])

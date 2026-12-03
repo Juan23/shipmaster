@@ -14,7 +14,7 @@ python3 ~/.claude/skills/worker-routing/perf.py route --type coding --complexity
 python3 ~/.claude/skills/worker-routing/perf.py stats
 ```
 
-The default worker ladder is `sol-medium` → `neon-medium` → `sol-high`. Cheap work starts on `hydrogen-high`. Cheap merges try Hydrogen then Neon. Other merges try Neon then Hydrogen. The orchestrator commits Sol's diff.
+The default worker ladder is `sol-medium` → `neon-medium` → `sol-high`. Cheap work starts on `hydrogen-high`. Merges, device runs and harness fixes skip Sol, whose sandbox cannot write to git or the device tool folders: cheap ones try Hydrogen then Neon, others Neon then Hydrogen. The orchestrator commits Sol's diff.
 
 When the Sol and agy tiers on the task's ladder are down, out of quota, or have all stalled, fall back to Claude's `sonnet-high` and then the Opus tiers.
 

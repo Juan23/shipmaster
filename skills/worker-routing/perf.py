@@ -97,6 +97,7 @@ OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
 CLAUDE = ["sonnet-high"] + OPUS
 TIERS = EXTERNAL + CLAUDE
 CLAUDE_ONLY = ("review",)
+NO_SOL = ("merge", "device-run", "harness-fix")  # Codex's sandbox blocks writes to .git, ~/.gradle and ~/.maestro
 RETIRED = {"haiku-high": None, "haiku-medium": None, "haiku-xhigh": None, "sonnet-medium": None,
            "deepseek-high": None, "hydrogen-medium": None, "opus-low": "sonnet-high"}
 
@@ -115,7 +116,7 @@ def ladder_for(a, tried):
     if a.type in CLAUDE_ONLY:
         return CLAUDE.copy()
     is_cheap = cheap(a.type, a.complexity)
-    if a.type == "merge":
+    if a.type in NO_SOL:
         ladder = [CHEAP, "neon-medium"] if is_cheap else ["neon-medium", CHEAP]
     else:
         ladder = ([CHEAP] if is_cheap else []) + DEFAULT + [TOP]
