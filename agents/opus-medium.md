@@ -1,6 +1,6 @@
 ---
 name: opus-medium
-description: Opus worker at medium effort. Escalation tier after sonnet-high; next is opus-high.
+description: Opus reviewer at medium effort. Claude review tier after sonnet-high. Escalate to opus-high. PR reviews go to merge-reviewer.
 model: opus
 effort: medium
 ---

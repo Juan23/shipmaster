@@ -1,6 +1,6 @@
 ---
 name: opus-high
-description: Opus worker at high effort. Escalation tier after opus-medium; next is opus-xhigh.
+description: Opus reviewer at high effort. Claude review tier after opus-medium. Escalate to opus-xhigh. PR reviews go to merge-reviewer.
 model: claude-opus-5-5
 effort: high
 ---

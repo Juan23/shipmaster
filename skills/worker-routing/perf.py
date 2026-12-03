@@ -8,7 +8,7 @@ from datetime import date
 
 MODELS = {"haiku": "haiku-5.5", "sonnet": "sonnet-5.5", "opus": "opus-5.5",
           "deepseek": "deepseek-v4.1-flash", "hydrogen": "hydrogen-gemini-4", "neon": "neon-gemini-4",
-          "sol": "gpt-6.2-sol"}  # sol: Codex, no longer routed; kept so old log rows keep their tier name in stats
+          "sol": "gpt-6.2-sol"}  # keep old DeepSeek and Haiku tier names in stats
 TIER_NAME = {v: k for k, v in MODELS.items()}  # "gpt-6.2-sol" -> "sol": a model id's first word is not always its tier
 
 
@@ -28,7 +28,7 @@ LOG_PATH = os.path.expanduser("~/.claude/skills/worker-routing/agent-performance
 
 
 def tier(s):
-    """'haiku-5.5'+'high' or 'haiku/high' or 'haiku-high' -> 'haiku-high'."""
+    """'gpt-6.2-sol/high', 'sol/high' and 'sol-high' all become 'sol-high'."""
     if not s:
         return None
     m, e = s.split("/") if "/" in s else s.rsplit("-", 1)
@@ -88,19 +88,22 @@ def stats(rows, a):
             print(f"  {t:34}{len(v):>3} reworks, {sum(r['cycles'] for r in v)} rebuild/retest cycles, {sum(r.get('wall_min') or 0 for r in v):.0f} min")
 
 
-# owner, 2026-12-03: agy (Gemini) goes first on every type but review, to use its limits before Claude; Codex is never used.
-EXTERNAL = ["neon-medium", "hydrogen-high"]
+# Owner, 2026-12-03: Claude is the fallback after Sol and agy.
+CHEAP = "hydrogen-high"
+DEFAULT = ["sol-medium", "neon-medium"]
+TOP = "sol-high"
+EXTERNAL = [CHEAP] + DEFAULT + [TOP]
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
-DEEPSEEK, HAIKU = "deepseek-high", "haiku-medium"
-TIERS = [DEEPSEEK] + EXTERNAL + [HAIKU, "sonnet-high"] + OPUS  # cheapest first; places an --after tier that is not on the task's ladder
-CLAUDE_ONLY = ("review",)  # owner, 2026-11-29: Claude is for reviews only
-HARNESS = ("harness-build", "harness-fix")
-HARD_COMPLEXITY = 4.5
-RETIRED = {"haiku-high": HAIKU, "opus-low": "sonnet-high", "haiku-xhigh": HAIKU, "sonnet-medium": HAIKU, "hydrogen-medium": "hydrogen-high"}  # --after a retired tier steps above its equivalent
+CLAUDE = ["sonnet-high"] + OPUS
+TIERS = EXTERNAL + CLAUDE
+CLAUDE_ONLY = ("review",)
+NO_SOL = ("merge", "device-run", "harness-fix")  # Codex's sandbox blocks writes to .git, ~/.gradle and ~/.maestro
+RETIRED = {"haiku-high": None, "haiku-medium": None, "haiku-xhigh": None, "sonnet-medium": None,
+           "deepseek-high": None, "hydrogen-medium": None, "opus-low": "sonnet-high"}
 
 
-def haiku_ok(type_, c):
-    """Work the log shows Haiku doing reliably: audits at any complexity; cleanup, merge and coding below c2.5."""
+def cheap(type_, c):
+    """Cheap work, Hydrogen's: audits at any complexity; cleanup, merge and coding below c2.5."""
     return type_ == "audit" or (type_ in ("cleanup", "merge", "coding") and c < 2.5)
 
 
@@ -109,17 +112,15 @@ def row_tier(r):
 
 
 def ladder_for(a, tried):
-    """The tiers for a task, cheapest first, without the external tiers it already tried: agy first on every type but review, then Claude."""
-    t, c = a.type, a.complexity
-    if t in CLAUDE_ONLY:
-        return ["sonnet-high"] + OPUS
-    external = [x for x in EXTERNAL if x not in tried]
-    if t in HARNESS or (t == "coding" and (a.cycle or c >= HARD_COMPLEXITY)):
-        return external + OPUS
-    haiku = [HAIKU] if haiku_ok(t, c) else []
-    if t in ("coding", "cleanup", "audit"):
-        return external + haiku + OPUS
-    return external + haiku + ["sonnet-high"] + OPUS
+    """The tiers in routing order, skipping tried tiers for worker tasks. Reviews are Claude's."""
+    if a.type in CLAUDE_ONLY:
+        return CLAUDE.copy()
+    is_cheap = cheap(a.type, a.complexity)
+    if a.type in NO_SOL:
+        ladder = [CHEAP, "neon-medium"] if is_cheap else ["neon-medium", CHEAP]
+    else:
+        ladder = ([CHEAP] if is_cheap else []) + DEFAULT + [TOP]
+    return [x for x in ladder + CLAUDE if x not in tried]
 
 
 def cx(s):
@@ -148,6 +149,9 @@ def route(rows, a):
     stalled = [tier(x) for x in a.after or []]
     tried = [RETIRED.get(x, x) for x in stalled]
     ladder = ladder_for(a, tried)
+    if not ladder:
+        print(f"route: none (every tier tried: {', '.join(stalled)}); tell the owner")
+        return
     ev = collections.defaultdict(list)
     for r in rows:
         t = row_tier(r)
@@ -158,14 +162,10 @@ def route(rows, a):
     score = {t: sum(val(r) for r in v) / len(v) for t, v in ev.items()}
     weak = [i for i, t in enumerate(ladder) if len(ev[t]) >= 2 and score[t] < 0.5]
     i, why = 0, [f"cheapest {ladder[0]}"]
-    for after in tried:
-        if after in EXTERNAL:
-            continue
-        if after in ladder:
-            j = ladder.index(after) + 1
-        else:
-            j = next((k for k, t in enumerate(ladder) if TIERS.index(t) > TIERS.index(after)), len(ladder))
-        i = max(i, min(j, len(ladder) - 1))
+    if a.type in CLAUDE_ONLY:
+        for after in tried:
+            if after in ladder:
+                i = max(i, min(ladder.index(after) + 1, len(ladder) - 1))
     if stalled:
         why.append(f"after {', '.join(stalled)} stalled")
     while i in weak and i < len(ladder) - 1:
@@ -233,7 +233,6 @@ def main():
     ro = sub.add_parser("route")
     ro.add_argument("--type", required=True, choices=TYPES)
     ro.add_argument("--complexity", required=True, type=cx)
-    ro.add_argument("--cycle", action="store_true", help="the task ends in a staging or device run")
     ro.add_argument("--after", nargs="+", choices=TIERS + list(RETIRED), help="each tier that stalled on this task; route goes past them")
     rw = sub.add_parser("rework", help="a defect found in a worker's accepted output forced another build/test cycle")
     rw.add_argument("--task", required=True, help="exact --task of the worker row that produced the defect")
