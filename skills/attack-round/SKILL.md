@@ -24,7 +24,7 @@ Run this in the background from the branch's checkout. Allow up to four minutes 
 - `--builder` is the worker-routing tier that wrote the code. Hydrogen builds get `gemini-4-neon-medium` first, with `gemini-4-hydrogen-high` as backup. Neon, Sol, and unspecified builds get Hydrogen first, with Neon as backup. When the builder's model produces the review, the status line ends `- same model as the builder`.
 - agy starts on the first model that answers its ping. If both pings fail, the round reports `skipped`.
 - The review gets 20 minutes by default (`ATTACK_LIMIT` in seconds). At the limit, the reviewer and its child processes are stopped.
-- If the primary review fails quickly, agy retries once on the backup. If the first review attempt refuses a command, agy retries once on the same model and names the refused command in the retry prompt. Each retry uses the time left. A timeout ends the round.
+- If the primary review fails quickly, agy retries once on the backup. If headless agy refuses a command (it runs only authorized commands, and a refusal ends that run with no output), it retries once on the same model and names the refused command in the retry prompt. Each retry uses the time left. A timeout ends the round.
 - agy runs in `--mode plan` under its command allow list, in a throwaway worktree that is deleted at the end.
 - The `--out` folder contains `findings.md` with the agy status (`done`, `timeout`, `failed` or `skipped`) and any findings.
 - Fail fast, never stop: a reviewer that is `skipped`, `failed` or `timeout` does not hold up the work. Tell the owner one line per such reviewer in the report (the status line and its `*.err` file in the `--out` folder), so they can fix the tool, and carry on with what arrived.
