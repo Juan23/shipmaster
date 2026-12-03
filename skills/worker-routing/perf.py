@@ -8,7 +8,7 @@ from datetime import date
 
 MODELS = {"haiku": "haiku-5.5", "sonnet": "sonnet-5.5", "opus": "opus-5.5",
           "deepseek": "deepseek-v4.1-flash", "hydrogen": "hydrogen-gemini-4", "neon": "neon-gemini-4",
-          "sol": "gpt-6.2-sol"}
+          "sol": "gpt-6.2-sol"}  # sol: Codex, no longer routed; kept so old log rows keep their tier name in stats
 TIER_NAME = {v: k for k, v in MODELS.items()}  # "gpt-6.2-sol" -> "sol": a model id's first word is not always its tier
 
 
