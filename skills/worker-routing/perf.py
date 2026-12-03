@@ -88,8 +88,8 @@ def stats(rows, a):
             print(f"  {t:34}{len(v):>3} reworks, {sum(r['cycles'] for r in v)} rebuild/retest cycles, {sum(r.get('wall_min') or 0 for r in v):.0f} min")
 
 
-# owner, 2026-11-29: agy (Gemini) and Codex (GPT-6.2-Sol) go first on every type but review, to use their limits before Claude.
-EXTERNAL = ["neon-medium", "sol-medium", "hydrogen-high", "sol-high"]
+# owner, 2026-12-03: agy (Gemini) goes first on every type but review, to use its limits before Claude; Codex is never used.
+EXTERNAL = ["neon-medium", "hydrogen-high"]
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
 DEEPSEEK, HAIKU = "deepseek-high", "haiku-medium"
 TIERS = [DEEPSEEK] + EXTERNAL + [HAIKU, "sonnet-high"] + OPUS  # cheapest first; places an --after tier that is not on the task's ladder
@@ -109,7 +109,7 @@ def row_tier(r):
 
 
 def ladder_for(a, tried):
-    """The tiers for a task, cheapest first, without the external tiers it already tried: agy and Codex first on every type but review, then Claude."""
+    """The tiers for a task, cheapest first, without the external tiers it already tried: agy first on every type but review, then Claude."""
     t, c = a.type, a.complexity
     if t in CLAUDE_ONLY:
         return ["sonnet-high"] + OPUS

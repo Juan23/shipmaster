@@ -23,18 +23,21 @@ class Route(unittest.TestCase):
     def test_neon_stays_the_default_however_many_rows_it_has(self):
         self.assertEqual(routed([row("neon", "medium")] * 3, "coding", 3), "neon-medium")
 
-    def test_a_failed_external_task_tries_the_other_tool_next(self):
-        self.assertEqual(routed([], "coding", 3, after="neon-medium"), "sol-medium")
-        self.assertEqual(routed([], "coding", 3, after=["neon-medium", "sol-medium"]), "hydrogen-high")
+    def test_a_failed_agy_task_tries_the_other_agy_tier_then_claude(self):
+        self.assertEqual(routed([], "coding", 3, after="neon-medium"), "hydrogen-high")
         self.assertEqual(routed([], "coding", 3, after="hydrogen-high"), "neon-medium")
+        self.assertEqual(routed([], "coding", 3, after=["neon-medium", "hydrogen-high"]), "opus-medium")
 
-    def test_a_weak_sol_is_stepped_over(self):
-        weak_sol = [dict(row("sol", "medium"), outcome="fail")] * 2
-        self.assertEqual(routed(weak_sol, "coding", 3, after="neon-medium"), "hydrogen-high")
+    def test_codex_is_never_routed(self):
+        for type_, c, cycle in (("coding", 3, False), ("coding", 3, True), ("audit", 3, False), ("merge", 3, False), ("device-run", 3, False)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                perf.route([], SimpleNamespace(type=type_, complexity=c, after=None, cycle=cycle))
+            self.assertNotIn("sol-", out.getvalue())
 
     def test_fan_out_rows_are_no_evidence_for_a_single_worker(self):
         fan_out = [dict(row("hydrogen", "high"), outcome="fail", note="fan-out: 0 of 5 passed")] * 2
-        self.assertEqual(routed(fan_out, "coding", 3, after=["neon-medium", "sol-medium"]), "hydrogen-high")
+        self.assertEqual(routed(fan_out, "coding", 3, after="neon-medium"), "hydrogen-high")
 
     def test_the_retired_hydrogen_medium_name_is_still_accepted_after_a_stall(self):
         self.assertEqual(routed([], "coding", 3, after="hydrogen-medium"), "neon-medium")
