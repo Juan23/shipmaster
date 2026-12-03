@@ -1,6 +1,6 @@
 ---
 name: attack-round
-description: Alongside each merge-reviewer round for a code change, run cheap read-only attackers (DeepSeek focuses + agy Gemini; agy alone on most later changes) on the committed branch, triage their findings, and fix the real ones.
+description: Alongside each merge-reviewer round for a code change, run a cheap read-only attacker (agy Gemini) on the committed branch, triage their findings, and fix the real ones.
 ---
 
 # Attack round
@@ -10,30 +10,30 @@ Owner's choice, 2026-11-19: cheap reviewers run **at the same time as** the merg
 ## When
 
 - First change on a pull request: after the builder's own checks pass and the work is committed, pushed and its pull request opened, start it in the background and spawn merge-reviewer round 1 at once.
-- Later changes on the same pull request, once pushed: agy only (`--focus ""`), alongside that round's merge-reviewer. Add a DeepSeek focus only when the new commits touch sign-in, permissions, money, retries or concurrency.
+- Later changes on the same pull request, once pushed: run it again alongside that round's merge-reviewer.
+- DeepSeek is not used (owner, 2026-12-03): always pass `--focus ""`, so only agy runs.
 - Skip it for wording, layout or colour changes, and for docs-only changes.
-- Pick only the focuses the change touches: `security` (sign-in, permissions, fail-open checks), `failure` (errors, offline, restarts), `timing` (races, stale state, expiry). agy always runs.
 
 ## Run
 
 From the branch's checkout, as a background command (it ends within about 24 minutes: up to 4 for the pings, 20 for the reviewers):
 
 ```bash
-~/.claude/skills/attack-round/attack-round.sh --base origin/main --focus security,failure,timing --builder <tier> --out "$SCRATCH/attack-round"
+~/.claude/skills/attack-round/attack-round.sh --base origin/main --focus "" --builder <tier> --out "$SCRATCH/attack-round"
 ```
 
-- `--builder` is the worker-routing tier that wrote the code. A `neon-*` or `hydrogen-*` build is reviewed by agy starting on Argon medium, so the reviewer differs from the builder. Codex is never used (owner, 2026-12-03). When only the builder's own model answers, it still reviews, and its status line ends `- same model as the builder`.
-- It pings DeepSeek and agy first and skips any that do not answer. agy starts on the first of its two models that answers, so a primary that is down or out of quota costs only its ping.
+- `--builder` is the worker-routing tier that wrote the code. A `neon-*` or `hydrogen-*` build is reviewed by agy starting on Argon medium, so the reviewer differs from the builder. A `sol-*` build gets Hydrogen high. When only the builder's own model answers, it still reviews, and its status line ends `- same model as the builder`.
+- It pings agy first and skips it if it does not answer. agy starts on the first of its two models that answers, so a primary that is down or out of quota costs only its ping.
 - Each reviewer gets 20 minutes (`ATTACK_LIMIT`, seconds; Argon high needed 15 to 20 minutes in testing, Hydrogen high 4). A stalled reviewer is killed with all its child processes, and the round goes on with what arrived.
 - On any other build, agy uses Hydrogen high (owner, 2026-11-17: it took 4 minutes on a review where Argon medium took 11.5 and Argon high timed out). If Hydrogen fails fast (quota, error), it retries once on Argon medium. On every build, if headless agy refuses a command (it refuses any `*` wildcard, and one refusal ends its run), it retries once on the same model and is told which command was refused. A timeout does not retry, and a retry only gets the time left.
-- Reviewers work in a throwaway worktree, which is deleted at the end. DeepSeek runs as the `attacker` agent (`opencode-attacker.md`, copied into that worktree): it can only read and search files inside the worktree, with no shell, no edits and no web, so the script saves the diff to `.attack/diff.patch` for it. agy runs in `--mode plan` under its own command allow list.
+- Reviewers work in a throwaway worktree, which is deleted at the end. agy runs in `--mode plan` under its own command allow list.
 - Output: `findings.md` in the `--out` folder, with one status line per reviewer: `done`, `timeout`, `failed` or `skipped`.
 - Fail fast, never stop: a reviewer that is `skipped`, `failed` or `timeout` does not hold up the work. Tell the owner one line per such reviewer in the report (the status line and its `*.err` file in the `--out` folder), so they can fix the tool, and carry on with what arrived.
 - Tell the owner about `same model as the builder` only when no reviewer of another model answered.
 
 ## Triage
 
-One worker (type `audit`, tier from `worker-routing`) checks each finding against the code. It is not the builder's tool: route `--after` the builder's tool's tiers, so an agy build is triaged by Claude.
+One worker (type `audit`, tier from `worker-routing`) checks each finding against the code. It is not the builder's tool: route `--after` the builder's tool's tiers, so an agy build is triaged by Sol and a Sol build by Hydrogen or Neon.
 - Keep it only if its scenario holds. Drop findings without a scenario.
 - For each kept finding, the builder writes the failing test it names (`/tdd`), then the fix. Charge it to the builder with `perf.py rework` (worker-routing).
 - The attack fixes and the same round's merge-reviewer fixes land as one commit. Never show the merge-reviewer the attack findings: it must not have seen the work.

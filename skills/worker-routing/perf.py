@@ -8,7 +8,7 @@ from datetime import date
 
 MODELS = {"haiku": "haiku-5.5", "sonnet": "sonnet-5.5", "opus": "opus-5.5",
           "deepseek": "deepseek-v4.1-flash", "hydrogen": "hydrogen-gemini-4", "neon": "neon-gemini-4",
-          "sol": "gpt-6.2-sol"}  # sol: Codex, no longer routed; kept so old log rows keep their tier name in stats
+          "sol": "gpt-6.2-sol"}  # deepseek, haiku and sonnet no longer work as builders; kept so old log rows keep their tier names in stats
 TIER_NAME = {v: k for k, v in MODELS.items()}  # "gpt-6.2-sol" -> "sol": a model id's first word is not always its tier
 
 
@@ -88,19 +88,20 @@ def stats(rows, a):
             print(f"  {t:34}{len(v):>3} reworks, {sum(r['cycles'] for r in v)} rebuild/retest cycles, {sum(r.get('wall_min') or 0 for r in v):.0f} min")
 
 
-# owner, 2026-12-03: agy (Gemini) goes first on every type but review, to use its limits before Claude; Codex is never used.
-EXTERNAL = ["neon-medium", "hydrogen-high"]
+# owner, 2026-12-03: workers are Sol (Codex), Neon and Hydrogen only; Claude orchestrates and reviews.
+CHEAP = "hydrogen-high"
+DEFAULT = ["sol-medium", "neon-medium"]
+TOP = "sol-high"
+EXTERNAL = [CHEAP] + DEFAULT + [TOP]
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
-DEEPSEEK, HAIKU = "deepseek-high", "haiku-medium"
-TIERS = [DEEPSEEK] + EXTERNAL + [HAIKU, "sonnet-high"] + OPUS  # cheapest first; places an --after tier that is not on the task's ladder
-CLAUDE_ONLY = ("review",)  # owner, 2026-11-29: Claude is for reviews only
-HARNESS = ("harness-build", "harness-fix")
-HARD_COMPLEXITY = 4.5
-RETIRED = {"haiku-high": HAIKU, "opus-low": "sonnet-high", "haiku-xhigh": HAIKU, "sonnet-medium": HAIKU, "hydrogen-medium": "hydrogen-high"}  # --after a retired tier steps above its equivalent
+TIERS = EXTERNAL + ["sonnet-high"] + OPUS  # cheapest first; places an --after tier that is not on the task's ladder
+CLAUDE_ONLY = ("review",)
+RETIRED = {"haiku-high": CHEAP, "haiku-medium": CHEAP, "haiku-xhigh": CHEAP, "sonnet-medium": CHEAP, "deepseek-high": CHEAP,
+           "hydrogen-medium": CHEAP, "opus-low": "sonnet-high"}  # --after a retired tier steps above its equivalent
 
 
-def haiku_ok(type_, c):
-    """Work the log shows Haiku doing reliably: audits at any complexity; cleanup, merge and coding below c2.5."""
+def cheap(type_, c):
+    """Cheap work, Hydrogen's: audits at any complexity; cleanup, merge and coding below c2.5."""
     return type_ == "audit" or (type_ in ("cleanup", "merge", "coding") and c < 2.5)
 
 
@@ -109,17 +110,11 @@ def row_tier(r):
 
 
 def ladder_for(a, tried):
-    """The tiers for a task, cheapest first, without the external tiers it already tried: agy first on every type but review, then Claude."""
-    t, c = a.type, a.complexity
-    if t in CLAUDE_ONLY:
+    """The tiers for a task, cheapest first, without the external tiers it already tried. Reviews are Claude's."""
+    if a.type in CLAUDE_ONLY:
         return ["sonnet-high"] + OPUS
-    external = [x for x in EXTERNAL if x not in tried]
-    if t in HARNESS or (t == "coding" and (a.cycle or c >= HARD_COMPLEXITY)):
-        return external + OPUS
-    haiku = [HAIKU] if haiku_ok(t, c) else []
-    if t in ("coding", "cleanup", "audit"):
-        return external + haiku + OPUS
-    return external + haiku + ["sonnet-high"] + OPUS
+    ladder = ([CHEAP] if cheap(a.type, a.complexity) else []) + DEFAULT + [TOP]
+    return [x for x in ladder if x not in tried]
 
 
 def cx(s):
@@ -148,6 +143,9 @@ def route(rows, a):
     stalled = [tier(x) for x in a.after or []]
     tried = [RETIRED.get(x, x) for x in stalled]
     ladder = ladder_for(a, tried)
+    if not ladder:
+        print(f"route: none (every worker tier tried: {', '.join(stalled)}); Claude does not build, so tell the owner")
+        return
     ev = collections.defaultdict(list)
     for r in rows:
         t = row_tier(r)
@@ -159,7 +157,7 @@ def route(rows, a):
     weak = [i for i, t in enumerate(ladder) if len(ev[t]) >= 2 and score[t] < 0.5]
     i, why = 0, [f"cheapest {ladder[0]}"]
     for after in tried:
-        if after in EXTERNAL:
+        if after in EXTERNAL or a.type not in CLAUDE_ONLY:  # worker ladders already dropped the tiers they tried
             continue
         if after in ladder:
             j = ladder.index(after) + 1
