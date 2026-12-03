@@ -1,6 +1,6 @@
 ---
 name: sonnet-high
-description: Sonnet worker at high effort. For bug diagnosis, design, device runs and merges, after the agy tiers; next is opus-medium. It does not build.
+description: Sonnet reviewer at high effort. First Claude review tier. Escalate to opus-medium. PR reviews go to merge-reviewer.
 model: sonnet
 effort: high
 ---

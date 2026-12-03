@@ -1,6 +1,6 @@
 ---
 name: attack-round
-description: Alongside each merge-reviewer round for a code change, run a cheap read-only attacker (agy Gemini) on the committed branch, triage their findings, and fix the real ones.
+description: Run a cheap read-only agy reviewer on the committed branch alongside each merge-reviewer round for a code change. Triage the findings and fix the real ones.
 ---
 
 # Attack round
@@ -11,23 +11,22 @@ Owner's choice, 2026-11-19: cheap reviewers run **at the same time as** the merg
 
 - First change on a pull request: after the builder's own checks pass and the work is committed, pushed and its pull request opened, start it in the background and spawn merge-reviewer round 1 at once.
 - Later changes on the same pull request, once pushed: run it again alongside that round's merge-reviewer.
-- DeepSeek is not used (owner, 2026-12-03): always pass `--focus ""`, so only agy runs.
 - Skip it for wording, layout or colour changes, and for docs-only changes.
 
 ## Run
 
-From the branch's checkout, as a background command (it ends within about 24 minutes: up to 4 for the pings, 20 for the reviewers):
+Run this in the background from the branch's checkout. Allow up to four minutes for pings and 20 minutes for the review.
 
 ```bash
-~/.claude/skills/attack-round/attack-round.sh --base origin/main --focus "" --builder <tier> --out "$SCRATCH/attack-round"
+~/.claude/skills/attack-round/attack-round.sh --base origin/main --builder <tier> --out "$SCRATCH/attack-round"
 ```
 
-- `--builder` is the worker-routing tier that wrote the code. A `neon-*` or `hydrogen-*` build is reviewed by agy starting on Argon medium, so the reviewer differs from the builder. A `sol-*` build gets Hydrogen high. When only the builder's own model answers, it still reviews, and its status line ends `- same model as the builder`.
-- It pings agy first and skips it if it does not answer. agy starts on the first of its two models that answers, so a primary that is down or out of quota costs only its ping.
-- Each reviewer gets 20 minutes (`ATTACK_LIMIT`, seconds; Argon high needed 15 to 20 minutes in testing, Hydrogen high 4). A stalled reviewer is killed with all its child processes, and the round goes on with what arrived.
-- On any other build, agy uses Hydrogen high (owner, 2026-11-17: it took 4 minutes on a review where Argon medium took 11.5 and Argon high timed out). If Hydrogen fails fast (quota, error), it retries once on Argon medium. On every build, if headless agy refuses a command (it refuses any `*` wildcard, and one refusal ends its run), it retries once on the same model and is told which command was refused. A timeout does not retry, and a retry only gets the time left.
-- Reviewers work in a throwaway worktree, which is deleted at the end. agy runs in `--mode plan` under its own command allow list.
-- Output: `findings.md` in the `--out` folder, with one status line per reviewer: `done`, `timeout`, `failed` or `skipped`.
+- `--builder` is the worker-routing tier that wrote the code. Hydrogen builds get `gemini-4-neon-medium` first, with `gemini-4-hydrogen-high` as backup. Neon, Sol, and unspecified builds get Hydrogen first, with Neon as backup. When the builder's model produces the review, the status line ends `- same model as the builder`.
+- agy starts on the first model that answers its ping. If both pings fail, the round reports `skipped`.
+- The review gets 20 minutes by default (`ATTACK_LIMIT` in seconds). At the limit, the reviewer and its child processes are stopped.
+- If the primary review fails quickly, agy retries once on the backup. If the first review attempt refuses a command, agy retries once on the same model and names the refused command in the retry prompt. Each retry uses the time left. A timeout ends the round.
+- agy runs in `--mode plan` under its command allow list, in a throwaway worktree that is deleted at the end.
+- The `--out` folder contains `findings.md` with the agy status (`done`, `timeout`, `failed` or `skipped`) and any findings.
 - Fail fast, never stop: a reviewer that is `skipped`, `failed` or `timeout` does not hold up the work. Tell the owner one line per such reviewer in the report (the status line and its `*.err` file in the `--out` folder), so they can fix the tool, and carry on with what arrived.
 - Tell the owner about `same model as the builder` only when no reviewer of another model answered.
 
@@ -44,7 +43,7 @@ Owner, 2026-11-17: "we'll keep the attackers." In a 10-pull-request trial, 72% t
 
 ## Test
 
-`~/.claude/skills/attack-round/test-attack-round.sh` runs the script against fake opencode and agy binaries: success, a hang, a quota error, a timeout and a hung ping on the primary model, agy's own time limit, refused commands, a failed ping, a base with a slash, a reused output folder, a stopped round, the read-only agent, an uncommitted tree, a reviewer other than the builder's model with a same-model fallback, and an agy-only round.
+Run `bash skills/attack-round/test-attack-round.sh` from the checkout. It uses a fake agy binary to check model choice and fallback, the same-model note, time limits and cancellation, failed pings and refused-command retries. It also checks plan mode, the diff and commit list, output reuse, base refs with a slash, and rejection of uncommitted changes.
 
 ## Revert
 
@@ -54,7 +53,5 @@ Everything this added, and how to undo each part (about two minutes):
    ```bash
    rm -rf ~/Projects/shipmaster/skills/attack-round ~/.claude/skills/attack-round
    ```
-2. Remove every other mention of the attackers: `git grep -n -i attack -- README.md skills/opencode-worker skills/worker-routing` lists them.
+2. Remove the install line and attack-round references listed by `git grep -n -i 'attack.round' -- README.md skills/worker-routing`.
 3. Tell Claude "attackers off" so it updates the `claude-workers-only` memory.
-
-Not part of this skill, and kept on revert: the agy fixes of 2026-11-16 (the Linear MCP server removed, `read_file` allowed in the `review-for-me` hook, `rg`/`nl`/`sed`/`awk` allowed in agy settings). Backups of those files from before the fixes are in `~/.gemini/backups-2026-11-16/`.

@@ -1,6 +1,6 @@
 ---
 name: opus-xhigh
-description: Opus worker at extra-high effort. Top of the ladder, after opus-high; use only when opus-high has failed or stalled on a task.
+description: Opus reviewer at extra-high effort. Final Claude review tier, after opus-high. PR reviews go to merge-reviewer.
 model: opus
 effort: xhigh
 ---

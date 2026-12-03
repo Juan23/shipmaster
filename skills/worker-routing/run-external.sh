@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs one external worker (agy) with its event stream in a log; stops it only when the log has been silent too long.
+# Runs one external worker (agy or Codex) with its event stream in a log; stops it only when the log has been silent too long.
 # Usage: run-external.sh <log file> <stall minutes> <command...>; 0 stall minutes never stops it for silence.
 # Exit: the command's own code, 124 when it was stopped for silence, or 143 when the wrapper itself was stopped (the log says so). Progress: the log's size and age, readable at any time.
 set -u
