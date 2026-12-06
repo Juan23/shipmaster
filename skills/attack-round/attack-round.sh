@@ -22,11 +22,12 @@ done
 REPO="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not in a git repository" >&2; exit 2; }
 git -C "$REPO" diff --quiet HEAD || { echo "commit your changes first: the round reviews a commit" >&2; exit 2; }
 SHA="$(git -C "$REPO" rev-parse HEAD)"
-git -C "$REPO" rev-parse --verify -q "$BASE^{commit}" >/dev/null || { echo "unknown base: $BASE" >&2; exit 2; }
+# The commit, not the name: a name such as @{upstream} means nothing in the detached review worktree.
+BASE_SHA="$(git -C "$REPO" rev-parse --verify -q "$BASE^{commit}")" || { echo "unknown base: $BASE" >&2; exit 2; }
 OUT="${OUT:-${TMPDIR:-/tmp}/attack-round-${SHA:0:8}}"
 mkdir -p "$OUT"
 # A reused folder must not show an earlier run's outputs under this run's status lines.
-rm -f "$OUT"/codex.md "$OUT"/ping.md "$OUT"/*.err
+rm -f "$OUT"/codex.md "$OUT"/ping.md "$OUT"/codex-ping.err "$OUT"/codex.err
 WT="$OUT/wt"
 
 # The read-only sandbox already blocks writes; the detached worktree pins the review to this commit.
@@ -49,10 +50,9 @@ limited() {
   ' "$secs" "$@" < /dev/null
 }
 
-common_prompt() { # bash substitution, not sed: a base such as origin/main breaks a sed pattern
+common_prompt() {
   local text; text="$(cat "$HERE/prompts/common.md")"
-  shopt -u patsub_replacement 2>/dev/null # bash 5.2+ would expand & in the base
-  printf '%s\n' "${text//\{\{BASE\}\}/$BASE}"
+  printf '%s\n' "${text//\{\{BASE\}\}/$BASE_SHA}"
 }
 
 codex_run() { # codex_run <seconds> <prompt> <answer file> <error file>
@@ -60,9 +60,9 @@ codex_run() { # codex_run <seconds> <prompt> <answer file> <error file>
     --skip-git-repo-check --ephemeral -o "$3" "$2" > /dev/null 2> "$4")
 }
 
-codex_run "$PING_LIMIT" "Reply with just: pong" "$OUT/ping.md" "$OUT/codex-ping.err"
-[ $? = "$TIMED_OUT" ] && echo "no answer within ${PING_LIMIT}s" >> "$OUT/codex-ping.err"
-if grep -q pong "$OUT/ping.md" 2>/dev/null; then
+codex_run "$PING_LIMIT" "Reply with just: pong" "$OUT/ping.md" "$OUT/codex-ping.err"; ping=$?
+[ "$ping" = "$TIMED_OUT" ] && echo "no answer within ${PING_LIMIT}s" >> "$OUT/codex-ping.err"
+if [ "$ping" = 0 ] && grep -q pong "$OUT/ping.md" 2>/dev/null; then
   codex_run "$LIMIT" "$(common_prompt)" "$OUT/codex.md" "$OUT/codex.err"; code=$?
   if [ "$code" = "$TIMED_OUT" ]; then status=timeout
   elif [ "$code" = 0 ] && [ -s "$OUT/codex.md" ]; then status=done

@@ -37,9 +37,12 @@ done
 if [[ "$prompt" == *"Reply with just: pong"* ]]; then
   [ "$behavior" = quota ] && { echo "You've hit your usage limit." >&2; exit 1; }
   [ "$behavior" = down ] && sleep 30
-  echo pong > "$out"; exit 0
+  echo pong > "$out"
+  [ "$behavior" = pong-exit-1 ] && exit 1
+  exit 0
 fi
-[ "$sandbox" = read-only ] && [ "$(git log -1 --format=%s)" = "test change" ] || exit 2
+range="$(printf '%s\n' "$prompt" | grep -o 'git diff [^ ]*\.\.HEAD' | head -n 1 | cut -d' ' -f3 | tr -d '`')"
+[ "$sandbox" = read-only ] && [ "$(git log -1 --format=%s)" = "test change" ] && git diff --quiet "$range" -- missing-path || exit 2
 case "$behavior" in
   fail) echo "stream error" >&2; exit 1;;
   hang)
@@ -121,8 +124,18 @@ run failed FAKE_CODEX=fail
 grep -q "codex: failed (exit 1" "$T/out-failed/findings.md" && pass "a failed review is reported as failed" || fail "failed review not reported"
 
 git branch -q base/x HEAD~1
+git branch -q --set-upstream-to=base/x
+"$SCRIPT" --base '@{upstream}' --out "$T/out-upstream" > /dev/null 2>&1
+grep -q "^- codex: done$" "$T/out-upstream/findings.md" && pass "a base that names the branch's upstream still resolves in the detached review worktree" || fail "upstream base did not resolve for the reviewer"
 "$SCRIPT" --base base/x --out "$T/out-slash" > /dev/null 2>&1
-grep -q "commit in base/x..HEAD" "$T/out-slash/findings.md" && pass "a base with a slash reaches the prompt" || fail "base with a slash lost from the prompt"
+grep -q "commit in $(git rev-parse base/x)..HEAD" "$T/out-slash/findings.md" && pass "a base with a slash reaches the prompt as its commit" || fail "base with a slash lost from the prompt"
+
+run pong-exit-1 FAKE_CODEX=pong-exit-1
+grep -q "codex: skipped (ping failed" "$T/out-pong-exit-1/findings.md" && pass "a ping that exits non-zero skips the round" || fail "a failed ping still started the review"
+
+mkdir -p "$T/out-shared" && echo keep > "$T/out-shared/merge-reviewer.err"
+"$SCRIPT" --base HEAD~1 --out "$T/out-shared" > /dev/null 2>&1
+grep -q keep "$T/out-shared/merge-reviewer.err" && pass "a shared output folder keeps other tools' error files" || fail "another tool's error file was deleted"
 
 "$SCRIPT" --base HEAD~1 --out "$T/out-reuse" > /dev/null 2>&1
 env FAKE_CODEX=quota "$SCRIPT" --base HEAD~1 --out "$T/out-reuse" > /dev/null 2>&1

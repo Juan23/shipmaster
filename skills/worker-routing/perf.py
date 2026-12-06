@@ -8,7 +8,7 @@ from datetime import date
 
 MODELS = {"haiku": "haiku-5.5", "sonnet": "sonnet-5.5", "opus": "opus-5.5",
           "deepseek": "deepseek-v4.1-flash", "hydrogen": "hydrogen-gemini-4", "neon": "neon-gemini-4",
-          "sol": "gpt-6.2-sol", "kimi": "kimi-k3.1-pro", "glm": "glm-5.4"}  # keep old DeepSeek and Haiku tier names in stats
+          "sol": "gpt-6.2-sol", "kimi": "kimi-k3.1-pro", "glm": "glm-5.4"}  # retired tiers and shadow models too, so their rows still show in stats
 TIER_NAME = {v: k for k, v in MODELS.items()}  # "gpt-6.2-sol" -> "sol": a model id's first word is not always its tier
 
 

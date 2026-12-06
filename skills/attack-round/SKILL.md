@@ -20,10 +20,10 @@ The attacker uses a different tool from the builder:
 | Builder | Attacker |
 |---|---|
 | agy (`hydrogen-high`, `neon-medium`) | Codex (Sol), through the script below |
-| Sol, because agy is out of quota | Claude |
+| Sol, because agy is out of quota or its tiers stalled | Claude |
 | Claude, because agy and Sol are out of quota | Claude |
 
-Before the Codex round, run `python3 ~/.claude/skills/worker-routing/usage.py`. If Sol says `skip`, Claude attacks.
+Before the Codex round, run `python3 ~/.claude/skills/worker-routing/usage.py`. If Sol says `skip` or `small`, Claude attacks: a 20-minute review is not a small task.
 
 ## Run: Codex
 
@@ -40,7 +40,7 @@ Run this in the background from the branch's checkout. Allow up to two minutes f
 
 ## Run: Claude
 
-Spawn a new background subagent at the tier `perf.py route --type review` gives. It is not merge-reviewer and has not seen the work. Its brief is `prompts/common.md` with `{{BASE}}` replaced by the base ref, plus the branch's checkout path. Save its answer as `findings.md` in the `--out` folder.
+Spawn a new background subagent at the tier `perf.py route --type review --complexity <the change's #.#>` gives. It is not merge-reviewer and has not seen the work. Its brief is `prompts/common.md` with `{{BASE}}` replaced by the base ref, plus the branch's checkout path. Save its answer as `findings.md` in the `--out` folder.
 
 ## Triage
 
