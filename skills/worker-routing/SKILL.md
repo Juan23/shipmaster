@@ -11,7 +11,7 @@ Tool: `python3 ~/.claude/skills/worker-routing/perf.py` — `route` before a dis
 
 Every dispatch is routed here: builds, fixes and check runs, reviews (rule 4), merges, audits, diagnosis, device runs and design work.
 
-- Sol (`gpt-6.2-sol`, Codex CLI) and Neon (agy, Gemini) are the default workers. Hydrogen (agy, Gemini) takes cheap work.
+- agy goes first (owner, 2026-12-06): Neon (agy, Gemini) is the default worker and Hydrogen (agy, Gemini) takes cheap work. Sol (`gpt-6.2-sol`, Codex CLI) takes over when agy is out of quota or its tiers have stalled. Claude comes last.
 - Claude orchestrates, reviews, and takes worker tasks as a fallback.
 - Sol and agy tiers run from the shell. Claude tiers run as Agent-tool subagents.
 
@@ -23,8 +23,8 @@ Every dispatch is routed here: builds, fixes and check runs, reviews (rule 4), m
 |---|---|
 | Reviews | `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh` (PR reviews are always `merge-reviewer`, rule 4) |
 | Merges, device runs, harness fixes | Below c2.5, `hydrogen-high` → `neon-medium` → Claude fallback. Otherwise, `neon-medium` → `hydrogen-high` → Claude fallback. They write to `.git`, `~/.gradle` or `~/.maestro`, which Sol's sandbox blocks (tested 2026-12-03). |
-| Cheap work (audits, plus cleanup and coding below c2.5) | `hydrogen-high` → `sol-medium` → `neon-medium` → `sol-high` → Claude fallback |
-| All other work | `sol-medium` → `neon-medium` → `sol-high` → Claude fallback |
+| Cheap work (audits, plus cleanup and coding below c2.5) | `hydrogen-high` → `neon-medium` → `sol-medium` → `sol-high` → Claude fallback |
+| All other work | `neon-medium` → `hydrogen-high` → `sol-medium` → `sol-high` → Claude fallback |
 | Claude fallback | `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh` |
 
 - `neon-medium` and `hydrogen-high` share one agy quota. Sol has its own Codex quota.
@@ -80,6 +80,7 @@ Run each one in its own worktree, as a background command (when Herdr runs, as a
 - Sol Ktok: the sum of `input_tokens` and `output_tokens` over the `turn.completed` events in the log, in thousands. A Sol run with `denied` or a sandbox refusal in the log: record `blocker: env` and rerun once with that command banned in the brief.
 - agy Ktok: `total_tokens` in the last event of the stream log, in thousands. agy needs `--print-timeout 0` and `stream-json`: plain `json` writes nothing until the end, which the stall check reads as silence.
 - Fail fast: ping the routed model before real work: `agy -p "Run the shell command echo pong and reply with just its output" --model <the routed model> --mode accept-edits --print-timeout 60s < /dev/null` must print `pong`. For Sol: `codex exec -m gpt-6.2-sol -c model_reasoning_effort=<effort> --sandbox workspace-write -c sandbox_workspace_write.network_access=true --skip-git-repo-check --json "Run the shell command echo pong and reply with just its output. Do not commit." < /dev/null` must end with an `agent_message` of `pong`.
+- Quota floor for Sol, on both the 5-hour and the weekly window (owner, 2026-12-05; weekly 2026-12-06): before each Sol or agy dispatch (a fan-out counts as one), run `python3 ~/.claude/skills/worker-routing/usage.py`. It reads each tool's live quota and prints a verdict. For Sol it uses whichever Codex window has less left, and names it. For Sol: `ok` (25% or more left): dispatch. `small` (20–24% left): dispatch only a small task (complexity 2.0 or less, one piece), so the window stays near 20%. `skip` (under 20%, or unreadable): treat Sol as out of quota, below. 20% is a soft target: a misjudged task that ends at 15% is fine, and 10% is the worst case. agy has no floor: it says `ok` until its window is empty.
 - Both agy tiers share the "Gemini Models" quota in `agy -p /quota`. When it runs out, route `--after hydrogen-high neon-medium`.
 - When Sol runs out of quota, route `--after sol-medium sol-high`.
 - When both are out, route `--after hydrogen-high neon-medium sol-medium sol-high` to reach `sonnet-high`.
@@ -99,6 +100,25 @@ When Herdr's service runs, in or out of a Herdr terminal, agy runs as live Herdr
 7. Read the reply file, then `hc kill <worker>` and `hc rm <worker>`. When the session's work is over: `hc kill hub-<word>` and `hc rm hub-<word>`.
 
 - Ktok on Herdr, the total divided by 1000, from the worker's own log (the first line of the `ls -t` below; an empty `grep -l` means no match and ktok is unknown: say so in the note): the newest file that names its worktree, so a parallel worker's log is never read. agy: the sum of every `input_tokens` and `output_tokens` in the newest `ls -t $(grep -l '<worktree>/' ~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript_full.jsonl)`.
+
+## Shadow runs (owner, 2026-12-05)
+
+Every routed worker task gets three shadows: the same brief, run at the same time, so the log learns where each is strong. All three run through OpenCode Go (tested 2026-12-05):
+
+| Shadow | `-m` | `--model` in the row |
+|---|---|---|
+| DeepSeek V4.1 Flash | `opencode-go/deepseek-v4.1-flash#high` | `deepseek` |
+| Kimi K3.1 Pro | `opencode-go/kimi-k3.1-pro#high` | `kimi` |
+| GLM 5.4 | `opencode-go/glm-5.4#high` | `glm` |
+
+- Skip the shadows for merges, device runs and harness fixes (they write to shared `.git`, devices or caches), for cheap fan-outs, and for PR reviews (the review gate reads only `merge-reviewer`).
+- Ping each first: `opencode run -m '<-m>' --format json "Run the shell command echo pong and reply with just its output" < /dev/null` must end with a text part `pong`. A failed ping or a rate-limit error skips that shadow; record nothing.
+- Start each with the routed worker, in its own worktree, in the background, from inside that worktree (`opencode run` has no folder flag): `cd <worktree> && run-external.sh <log> 0 opencode run -m '<-m>' --format json "<task>"`. Use the routed worker's brief word for word, with "Do not commit."
+- Time cap: 1.2 × the routed worker's wall-clock time, all counted from the shared start. When the routed worker ends, stop each shadow still running at that mark (kill its `run-external.sh`) and record it `fail` with a note that it hit the cap.
+- Never wait for a shadow before you act on the routed worker's result, except to judge them side by side within the cap.
+- Judge all with the same checks (the tests, the diff, the review). Keep the routed worker's result. Take a shadow's only when it passes the same checks and is clearly better; then its rework charges to its own row.
+- Record each shadow's row as in Recording, after the routed worker's row: `--model <from the table> --effort high`, the same `--type`, `--complexity` and `--task` with ` [shadow]` added, `--ktok` the sum of every `step_finish` event's `tokens` (input, output and reasoning) in thousands, `--wall-min` its own time, and a note that starts `shadow vs <routed tier>: <better|equal|worse>,` then one line on what it did well or badly. `route` never picks a shadow model, so these rows do not move routing.
+- Read where each stands with `perf.py stats --type <type>` and the `shadow vs` notes. Bring the owner a plan once a shadow model has 10 rows of one type.
 
 ## Escalation
 

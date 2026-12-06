@@ -21,13 +21,13 @@ class Route(unittest.TestCase):
             with self.subTest(type=type_, complexity=complexity, after=ladder[:index]):
                 self.assertEqual(routed([], type_, complexity, after=ladder[:index]), expected)
 
-    def test_cheap_work_starts_on_hydrogen_then_uses_the_default_ladder(self):
+    def test_cheap_work_uses_hydrogen_then_neon_before_sol(self):
         for type_, c in (("coding", 2.4), ("cleanup", 2), ("audit", 5)):
-            self.assert_route_ladder(type_, c, ["hydrogen-high", "sol-medium", "neon-medium", "sol-high"])
+            self.assert_route_ladder(type_, c, ["hydrogen-high", "neon-medium", "sol-medium", "sol-high"])
 
-    def test_other_work_starts_on_sol_medium_then_neon_then_sol_high(self):
+    def test_other_work_uses_neon_then_hydrogen_before_sol(self):
         for type_, c in (("coding", 2.5), ("cleanup", 3), ("bug-diagnosis", 2), ("design", 3), ("harness-build", 2)):
-            self.assert_route_ladder(type_, c, ["sol-medium", "neon-medium", "sol-high"])
+            self.assert_route_ladder(type_, c, ["neon-medium", "hydrogen-high", "sol-medium", "sol-high"])
 
     def test_merges_use_hydrogen_then_neon_when_cheap_and_reverse_when_not(self):
         self.assert_route_ladder("merge", 2.4, ["hydrogen-high", "neon-medium"])
@@ -47,8 +47,8 @@ class Route(unittest.TestCase):
     def test_work_falls_back_to_sonnet_then_opus(self):
         claude = ["sonnet-high", "opus-medium", "opus-high", "opus-xhigh"]
         for type_, complexity, external in (
-            ("coding", 2, ["hydrogen-high", "sol-medium", "neon-medium", "sol-high"]),
-            ("coding", 3, ["sol-medium", "neon-medium", "sol-high"]),
+            ("coding", 2, ["hydrogen-high", "neon-medium", "sol-medium", "sol-high"]),
+            ("coding", 3, ["neon-medium", "hydrogen-high", "sol-medium", "sol-high"]),
             ("merge", 2.4, ["hydrogen-high", "neon-medium"]),
             ("merge", 3, ["neon-medium", "hydrogen-high"]),
         ):
@@ -76,11 +76,11 @@ class Route(unittest.TestCase):
 
     def test_a_run_the_environment_stopped_does_not_count_against_neon(self):
         stopped = dict(row("neon", "medium"), outcome="fail", blocker="env")
-        self.assertEqual(routed([stopped] * 2, "coding", 3, after="sol-medium"), "neon-medium")
+        self.assertEqual(routed([stopped] * 2, "coding", 3), "neon-medium")
 
     def test_an_escalation_steps_over_a_weak_tier_too(self):
-        weak_neon = [dict(row("neon", "medium"), outcome="fail")] * 2
-        self.assertEqual(routed(weak_neon, "coding", 3, after="sol-medium"), "sol-high")
+        weak_hydrogen = [dict(row("hydrogen", "high"), outcome="fail")] * 2
+        self.assertEqual(routed(weak_hydrogen, "coding", 3, after="neon-medium"), "sol-medium")
 
     def test_external_rows_key_to_their_tiers(self):
         self.assertEqual(perf.tier(f"{perf.MODELS['neon']}/medium"), "neon-medium")
