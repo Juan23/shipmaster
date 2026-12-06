@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Live quota left for the Sol (Codex) and agy (Gemini) tiers, with a dispatch verdict for each.
+
+Only Sol keeps a floor: the owner lets agy run its window to empty."""
+import json, re, subprocess, sys, threading
+from datetime import datetime, timezone
+
+SMALL_ONLY_BELOW = 25  # % left: from here, only a small task, so the window stays near 20%
+SKIP_BELOW = 20
+
+
+def verdict(left, floor=True):
+    if not floor:
+        return "ok" if left > 0 else "skip"
+    if left < SKIP_BELOW:
+        return "skip"
+    return "small" if left < SMALL_ONLY_BELOW else "ok"
+
+
+def tightest(limits):
+    """The Codex window (5-hour or weekly) with the least left decides Sol's verdict."""
+    windows = [(100 - w["usedPercent"], datetime.fromtimestamp(w["resetsAt"], timezone.utc).isoformat(), name)
+               for name, w in (("5-hour", limits["primary"]), ("weekly", limits["secondary"]))]
+    return min(windows)
+
+
+def sol():
+    msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": "usage-check", "version": "0"}}},
+            {"jsonrpc": "2.0", "method": "initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "account/rateLimits/read"}]
+    p = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    timer = threading.Timer(30, p.kill)
+    timer.start()
+    try:
+        p.stdin.write("".join(json.dumps(m) + "\n" for m in msgs))
+        p.stdin.flush()
+        for line in p.stdout:
+            msg = json.loads(line)
+            if msg.get("id") == 2:
+                left, resets, window = tightest(msg["result"]["rateLimits"])
+                return left, f"{resets} ({window})"
+    finally:
+        timer.cancel()
+        p.kill()
+    raise RuntimeError("codex app-server gave no rate limits")
+
+
+def agy():
+    out = subprocess.run(["agy", "-p", "/quota", "--print-timeout", "60s"], stdin=subprocess.DEVNULL,
+                         capture_output=True, text=True, timeout=90).stdout
+    m = re.search(r"Gemini Models\s+Five Hour Limit Remaining\s+(\d+)%\s+(\S+)", out)
+    if not m:
+        raise RuntimeError("agy /quota has no Gemini five-hour line")
+    return int(m[1]), m[2]
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--test"]:
+        assert [verdict(x) for x in (100, 25, 24, 20, 19, 0)] == ["ok", "ok", "small", "small", "skip", "skip"]
+        assert [verdict(x, floor=False) for x in (5, 1, 0)] == ["ok", "ok", "skip"]
+        light, heavy = {"usedPercent": 10, "resetsAt": 0}, {"usedPercent": 85, "resetsAt": 3600}
+        assert tightest({"primary": light, "secondary": heavy}) == (15, "1970-01-01T01:00:00+00:00", "weekly")
+        assert tightest({"primary": heavy, "secondary": light})[2] == "5-hour"
+        sys.exit(print("ok"))
+    for name, read, floor in (("sol", sol, True), ("agy", agy, False)):
+        try:
+            left, resets = read()
+            print(f"{name}\t{left}% left\t{verdict(left, floor)}\tresets {resets}")
+        except Exception as e:  # one quota source down must not hide the other
+            print(f"{name}\tunknown\tskip\t{e}")

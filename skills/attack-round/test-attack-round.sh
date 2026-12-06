@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests attack-round.sh against a fake agy binary; no network, no real models.
+# Tests attack-round.sh against a fake codex binary; no network, no real models.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/attack-round.sh"
@@ -25,48 +25,36 @@ PY
 }
 
 mkdir -p "$T/bin"
-# Fake agy (stream-json): FAKE_HYDROGEN and FAKE_NEON = ok | quota | quota-run | down | hang | print-timeout | denied | denied-once.
-cat > "$T/bin/agy" <<'EOF'
+# Fake codex: FAKE_CODEX = ok | quota | down | hang | fail.
+cat > "$T/bin/codex" <<'EOF2'
 #!/bin/bash
-model=""; prompt=""; mode=""
-hydrogen="${FAKE_HYDROGEN:-ok}"
-neon="${FAKE_NEON:-ok}"
+out=""; sandbox=""; prompt=""
+behavior="${FAKE_CODEX:-ok}"
+[ "$1" = exec ] && shift || exit 2
 while [ $# -gt 0 ]; do
-  case "$1" in --model) model="$2"; shift 2;; -p) prompt="$2"; shift 2;; --mode) mode="$2"; shift 2;; *) shift;; esac
+  case "$1" in -o) out="$2"; shift 2;; --sandbox) sandbox="$2"; shift 2;; -m|-c|-C) shift 2;; -*) shift;; *) prompt="$1"; shift;; esac
 done
-case "$model" in
-  gemini-4-hydrogen-high) behavior="$hydrogen";;
-  gemini-4-neon-medium) behavior="$neon";;
-  *) exit 2;;
-esac
 if [[ "$prompt" == *"Reply with just: pong"* ]]; then
-  [ "$behavior" = quota ] && { echo 'AGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}' >&2; exit 1; }
+  [ "$behavior" = quota ] && { echo "You've hit your usage limit." >&2; exit 1; }
   [ "$behavior" = down ] && sleep 30
-  echo pong; exit 0
+  echo pong > "$out"
+  [ "$behavior" = pong-exit-1 ] && exit 1
+  exit 0
 fi
-[ "$mode" = plan ] && grep -q '^+b' .attack/diff.patch && grep -q ' test change$' .attack/commits.txt || exit 2
+range="$(printf '%s\n' "$prompt" | grep -o 'git diff [^ ]*\.\.HEAD' | head -n 1 | cut -d' ' -f3 | tr -d '`')"
+[ "$sandbox" = read-only ] && [ "$(git log -1 --format=%s)" = "test change" ] && git diff --quiet "$range" -- missing-path || exit 2
 case "$behavior" in
-    quota|quota-run) echo 'AGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}' >&2; exit 1;;
-    hang|down)
-      sleep 37 &
-      child=$!
-      [ -z "${AGY_CHILD_PID_FILE:-}" ] || echo "$child" > "$AGY_CHILD_PID_FILE"
-      wait "$child";;
-    print-timeout) echo '{"event":"result","result":{"status":"ERROR","response":"","error":"print timeout after 14m30s"}}'
-      echo 'AGY_ERROR: {"status":"DEADLINE_EXCEEDED","reason":"print_timeout"}' >&2; exit 1;;
-    denied) echo '{"event":"result","result":{"status":"SUCCESS","response":"","denied_actions":[{"action":"command"}]}}'; exit 0;;
-    denied-once)
-      if [[ "$prompt" != *"was refused"* ]]; then
-        echo '{"event":"step_update","step_update":{"tool_info":{"parameters":{"CommandLine":"git grep x dir/89*"}}}}'
-        echo '{"event":"result","result":{"status":"SUCCESS","response":"","denied_actions":[{"action":"command"}]}}'; exit 0
-      fi
-      [[ "$prompt" == *"git grep x dir/89*"* ]] || { echo '{"event":"result","result":{"response":"retry did not name the refused command"}}'; exit 0; };;
+  fail) echo "stream error" >&2; exit 1;;
+  hang)
+    sleep 37 &
+    child=$!
+    [ -z "${CODEX_CHILD_PID_FILE:-}" ] || echo "$child" > "$CODEX_CHILD_PID_FILE"
+    wait "$child";;
 esac
-echo '{"event":"step_update","step_update":{"state":"DONE"}}'
-printf '{"event":"result","result":{"status":"SUCCESS","response":"AGY finding from %s (%s)\\n- bullet inside finding"}}\n' "$model" "$(printf '%s\n' "$prompt" | grep -o 'commit in [^ ]*\.\.HEAD' | head -n 1)"
-EOF
-chmod +x "$T/bin/agy"
-export AGY_BIN="$T/bin/agy"
+printf 'CODEX finding (%s)\n- bullet inside finding\n' "$(printf '%s\n' "$prompt" | grep -o 'commit in [^ ]*\.\.HEAD' | head -n 1)" > "$out"
+EOF2
+chmod +x "$T/bin/codex"
+export CODEX_BIN="$T/bin/codex"
 
 R="$T/repo"
 git init -q "$R" && cd "$R" || exit 1
@@ -100,11 +88,12 @@ run() { # run <name> [env...]: runs the script with a fresh output folder
 
 run all-ok
 F="$T/out-all-ok/findings.md"
-grep -q "AGY finding from gemini-4-hydrogen-high" "$F" && pass "the primary model reported" || fail "primary finding missing"
+grep -q "CODEX finding" "$F" && grep -q "^- codex: done$" "$F" && pass "codex reviewed the change in a read-only sandbox" || fail "codex finding missing"
 [ "$(cat "$T/all-ok.exit")" = 0 ] && pass "exit 0" || fail "exit $(cat "$T/all-ok.exit")"
 [ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "throwaway worktree removed" || fail "worktree left behind"
+grep -q '^- bullet inside finding$' "$F" && ! grep -q "bullet inside finding" "$T/all-ok.log" && pass "the full finding is saved and the printed summary shows status only" || fail "finding bullet missing or leaked into the printed summary"
 
-perl -e 'setpgrp(0, 0); exec @ARGV' env FAKE_HYDROGEN=hang AGY_CHILD_PID_FILE="$T/stopped-child" ATTACK_LIMIT=30 "$SCRIPT" --base HEAD~1 --out "$T/out-stopped" > /dev/null 2>&1 &
+perl -e 'setpgrp(0, 0); exec @ARGV' env FAKE_CODEX=hang CODEX_CHILD_PID_FILE="$T/stopped-child" ATTACK_LIMIT=30 "$SCRIPT" --base HEAD~1 --out "$T/out-stopped" > /dev/null 2>&1 &
 stopped=$!
 for attempt in 1 2 3 4 5; do
   [ -s "$T/stopped-child" ] && break
@@ -117,66 +106,41 @@ sleep 1
 child_exited "$T/stopped-child" && pass "stopping the round stops its reviewer" || fail "a stopped round left a reviewer running"
 [ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "a stopped round removes its worktree" || fail "a stopped round left a worktree"
 
-run primary-quota FAKE_HYDROGEN=quota-run
-F="$T/out-primary-quota/findings.md"
-grep -q "AGY finding from gemini-4-neon-medium" "$F" && pass "a primary failure falls back to the backup model" || fail "no backup fallback"
-run primary-no-quota FAKE_HYDROGEN=quota
-grep -q "agy: done (gemini-4-neon-medium)" "$T/out-primary-no-quota/findings.md" && pass "a primary out of quota at the ping goes straight to the backup" || fail "primary out of quota skipped agy"
-grep -q "RESOURCE_EXHAUSTED" "$T/out-primary-no-quota/agy-ping-gemini-4-hydrogen-high.err" && pass "a failed agy ping keeps its error for the owner" || fail "agy ping error lost"
+run no-quota FAKE_CODEX=quota
+grep -q "codex: skipped (ping failed" "$T/out-no-quota/findings.md" && pass "codex out of quota skips the round" || fail "out of quota not skipped"
+grep -q "usage limit" "$T/out-no-quota/codex-ping.err" && pass "a failed ping keeps its error for the owner" || fail "ping error lost"
 
 start=$(date +%s)
-run primary-down FAKE_HYDROGEN=down PING_LIMIT=2 ATTACK_LIMIT=20
+run down FAKE_CODEX=down PING_LIMIT=2 ATTACK_LIMIT=20
 took=$(( $(date +%s) - start ))
-grep -q "no answer within 2s" "$T/out-primary-down/agy-ping-gemini-4-hydrogen-high.err" && pass "a hung ping says so in its error file" || fail "hung ping left an empty error file"
-grep -q "agy: done (gemini-4-neon-medium)" "$T/out-primary-down/findings.md" && [ "$took" -lt 15 ] && pass "a primary that hangs on its ping is skipped for the backup (${took}s)" || fail "hung primary still started (${took}s)"
+grep -q "no answer within 2s" "$T/out-down/codex-ping.err" && pass "a hung ping says so in its error file" || fail "hung ping left no note"
+grep -q "codex: skipped" "$T/out-down/findings.md" && [ "$took" -lt 15 ] && pass "a hung ping skips the round fast (${took}s)" || fail "hung ping not skipped fast (${took}s)"
 
-run primary-hang FAKE_HYDROGEN=hang AGY_CHILD_PID_FILE="$T/timed-out-child" ATTACK_LIMIT=3
-F="$T/out-primary-hang/findings.md"
-grep -q "agy: timeout" "$F" && ! grep -q "neon-medium" "$F" && pass "a primary timeout does not start the backup" || fail "primary timeout handling wrong"
+run hang FAKE_CODEX=hang CODEX_CHILD_PID_FILE="$T/timed-out-child" ATTACK_LIMIT=3
+grep -q "codex: timeout" "$T/out-hang/findings.md" && pass "a review over the limit is a timeout" || fail "timeout not reported"
 child_exited "$T/timed-out-child" && pass "a timed-out reviewer leaves no child processes" || fail "timed-out child still running or never started"
 
-grep -q '^- bullet inside finding$' "$T/out-all-ok/findings.md" && ! grep -q "bullet inside finding" "$T/all-ok.log" && pass "the full finding is saved and the printed summary shows status only" || fail "finding bullet missing or leaked into the printed summary"
-
-run primary-quota-late FAKE_HYDROGEN=quota-run ATTACK_LIMIT=100
-grep -q "agy: failed (gemini-4-hydrogen-high exit 1, too little time left for gemini-4-neon-medium)" "$T/out-primary-quota-late/findings.md" && pass "no backup retry without enough time left" || fail "backup retried with too little time"
-
-run primary-denied FAKE_HYDROGEN=denied
-F="$T/out-primary-denied/findings.md"
-grep -q "agy: failed (denied: command)" "$F" && ! grep -q neon-medium "$F" && pass "a run refused twice is reported as failed, not done, and never goes to the backup" || fail "denied tool not reported"
-
-run primary-print-timeout FAKE_HYDROGEN=print-timeout
-F="$T/out-primary-print-timeout/findings.md"
-grep -q "agy: timeout" "$F" && ! grep -q neon-medium "$F" && pass "agy's own time limit counts as a timeout" || fail "agy's own time limit not reported as timeout"
-
-run primary-denied-once FAKE_HYDROGEN=denied-once
-F="$T/out-primary-denied-once/findings.md"
-grep -q "AGY finding from gemini-4-hydrogen-high" "$F" && grep -q "agy: done (gemini-4-hydrogen-high, after a refused command)" "$F" && pass "a refused command is retried once, naming the command" || fail "no retry after a refused command"
-
-run both-down FAKE_HYDROGEN=quota FAKE_NEON=quota
-F="$T/out-both-down/findings.md"
-grep -q "agy: skipped (ping failed" "$F" && pass "two failed pings skip the reviewer" || fail "reviewer not skipped after two failed pings"
+run failed FAKE_CODEX=fail
+grep -q "codex: failed (exit 1" "$T/out-failed/findings.md" && pass "a failed review is reported as failed" || fail "failed review not reported"
 
 git branch -q base/x HEAD~1
+git branch -q --set-upstream-to=base/x
+"$SCRIPT" --base '@{upstream}' --out "$T/out-upstream" > /dev/null 2>&1
+grep -q "^- codex: done$" "$T/out-upstream/findings.md" && pass "a base that names the branch's upstream still resolves in the detached review worktree" || fail "upstream base did not resolve for the reviewer"
 "$SCRIPT" --base base/x --out "$T/out-slash" > /dev/null 2>&1
-grep -q "commit in base/x..HEAD" "$T/out-slash/findings.md" && pass "a base with a slash reaches the prompt" || fail "base with a slash lost from the prompt"
+grep -q "commit in $(git rev-parse base/x)..HEAD" "$T/out-slash/findings.md" && pass "a base with a slash reaches the prompt as its commit" || fail "base with a slash lost from the prompt"
+
+run pong-exit-1 FAKE_CODEX=pong-exit-1
+grep -q "codex: skipped (ping failed" "$T/out-pong-exit-1/findings.md" && pass "a ping that exits non-zero skips the round" || fail "a failed ping still started the review"
+
+mkdir -p "$T/out-shared" && echo keep > "$T/out-shared/merge-reviewer.err"
+"$SCRIPT" --base HEAD~1 --out "$T/out-shared" > /dev/null 2>&1
+grep -q keep "$T/out-shared/merge-reviewer.err" && pass "a shared output folder keeps other tools' error files" || fail "another tool's error file was deleted"
 
 "$SCRIPT" --base HEAD~1 --out "$T/out-reuse" > /dev/null 2>&1
-env FAKE_HYDROGEN=quota FAKE_NEON=quota "$SCRIPT" --base HEAD~1 --out "$T/out-reuse" > /dev/null 2>&1
+env FAKE_CODEX=quota "$SCRIPT" --base HEAD~1 --out "$T/out-reuse" > /dev/null 2>&1
 F="$T/out-reuse/findings.md"
-grep -q "agy: skipped" "$F" && ! grep -q "AGY finding" "$F" && pass "a reused output folder shows no earlier answers" || fail "earlier answers leaked into a reused folder"
-
-"$SCRIPT" --base HEAD~1 --builder hydrogen-high --out "$T/out-builder-hy" > /dev/null 2>&1
-F="$T/out-builder-hy/findings.md"
-grep -q "agy: done (gemini-4-neon-medium)$" "$F" && pass "a Hydrogen build is reviewed by Neon" || fail "Hydrogen build did not get Neon"
-env FAKE_NEON=quota "$SCRIPT" --base HEAD~1 --builder hydrogen-high --out "$T/out-builder-hy-only" > /dev/null 2>&1
-F="$T/out-builder-hy-only/findings.md"
-grep -q "agy: done (gemini-4-hydrogen-high) - same model as the builder" "$F" && pass "a Hydrogen fallback is marked as the builder's model" || fail "missing Hydrogen fallback or same-model note"
-"$SCRIPT" --base HEAD~1 --builder neon-medium --out "$T/out-builder-neon" > /dev/null 2>&1
-grep -q "agy: done (gemini-4-hydrogen-high)$" "$T/out-builder-neon/findings.md" && pass "a Neon build is reviewed by Hydrogen" || fail "Neon build did not get Hydrogen"
-env FAKE_HYDROGEN=quota-run "$SCRIPT" --base HEAD~1 --builder neon-medium --out "$T/out-builder-neon-only" > /dev/null 2>&1
-grep -q "agy: done (gemini-4-neon-medium, after gemini-4-hydrogen-high failed) - same model as the builder" "$T/out-builder-neon-only/findings.md" && pass "a Neon fallback is marked as the builder's model" || fail "missing Neon fallback or same-model note"
-"$SCRIPT" --base HEAD~1 --builder sol-medium --out "$T/out-builder-sol" > /dev/null 2>&1
-grep -q "agy: done (gemini-4-hydrogen-high)$" "$T/out-builder-sol/findings.md" && pass "a Sol build is reviewed by Hydrogen" || fail "Sol build did not get Hydrogen"
+grep -q "codex: skipped" "$F" && ! grep -q "CODEX finding" "$F" && pass "a reused output folder shows no earlier answers" || fail "earlier answers leaked into a reused folder"
 
 echo c >> f.txt
 run dirty

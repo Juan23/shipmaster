@@ -8,7 +8,7 @@ from datetime import date
 
 MODELS = {"haiku": "haiku-5.5", "sonnet": "sonnet-5.5", "opus": "opus-5.5",
           "deepseek": "deepseek-v4.1-flash", "hydrogen": "hydrogen-gemini-4", "neon": "neon-gemini-4",
-          "sol": "gpt-6.2-sol"}  # keep old DeepSeek and Haiku tier names in stats
+          "sol": "gpt-6.2-sol", "kimi": "kimi-k3.1-pro", "glm": "glm-5.4"}  # retired tiers and shadow models too, so their rows still show in stats
 TIER_NAME = {v: k for k, v in MODELS.items()}  # "gpt-6.2-sol" -> "sol": a model id's first word is not always its tier
 
 
@@ -88,11 +88,10 @@ def stats(rows, a):
             print(f"  {t:34}{len(v):>3} reworks, {sum(r['cycles'] for r in v)} rebuild/retest cycles, {sum(r.get('wall_min') or 0 for r in v):.0f} min")
 
 
-# Owner, 2026-12-03: Claude is the fallback after Sol and agy.
+# Owner, 2026-12-06: agy's tiers go first, then Sol's, then Claude's.
 CHEAP = "hydrogen-high"
-DEFAULT = ["sol-medium", "neon-medium"]
-TOP = "sol-high"
-EXTERNAL = [CHEAP] + DEFAULT + [TOP]
+SOL = ["sol-medium", "sol-high"]
+EXTERNAL = [CHEAP, "neon-medium"] + SOL
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
 CLAUDE = ["sonnet-high"] + OPUS
 TIERS = EXTERNAL + CLAUDE
@@ -116,10 +115,8 @@ def ladder_for(a, tried):
     if a.type in CLAUDE_ONLY:
         return CLAUDE.copy()
     is_cheap = cheap(a.type, a.complexity)
-    if a.type in NO_SOL:
-        ladder = [CHEAP, "neon-medium"] if is_cheap else ["neon-medium", CHEAP]
-    else:
-        ladder = ([CHEAP] if is_cheap else []) + DEFAULT + [TOP]
+    agy = [CHEAP, "neon-medium"] if is_cheap else ["neon-medium", CHEAP]
+    ladder = agy + ([] if a.type in NO_SOL else SOL)
     return [x for x in ladder + CLAUDE if x not in tried]
 
 

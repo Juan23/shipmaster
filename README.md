@@ -2,7 +2,7 @@
 
 Claude Code skills for routing workers from a performance log and reviewing changes. Claude orchestrates and reviews.
 
-- **attack-round** runs a 20-minute read-only agy review of the committed branch alongside Claude's `merge-reviewer`. It starts on Neon for Hydrogen builds and on Hydrogen for other builds.
+- **attack-round** runs a 20-minute read-only review of the committed branch alongside Claude's `merge-reviewer`, by another tool than the builder's: Codex for agy builds, Claude for Sol and Claude builds.
 - **worker-routing** picks a tier for each task and records worker outcomes.
 
 ## worker-routing
@@ -14,7 +14,7 @@ python3 ~/.claude/skills/worker-routing/perf.py route --type coding --complexity
 python3 ~/.claude/skills/worker-routing/perf.py stats
 ```
 
-The default worker ladder is `sol-medium` → `neon-medium` → `sol-high`. Cheap work starts on `hydrogen-high`. Merges, device runs and harness fixes skip Sol, whose sandbox cannot write to git or the device tool folders: cheap ones try Hydrogen then Neon, others Neon then Hydrogen. The orchestrator commits Sol's diff.
+agy goes first: the default worker ladder is `neon-medium` → `hydrogen-high` → `sol-medium` → `sol-high`, and cheap work swaps the two agy tiers. Sol needs at least 20% left in both its 5-hour and weekly Codex windows. Merges, device runs and harness fixes skip Sol, whose sandbox cannot write to git or the device tool folders: cheap ones try Hydrogen then Neon, others Neon then Hydrogen. The orchestrator commits Sol's diff.
 
 When the Sol and agy tiers on the task's ladder are down, out of quota, or have all stalled, fall back to Claude's `sonnet-high` and then the Opus tiers.
 
@@ -28,11 +28,11 @@ The log has one JSON line per worker and per rework, and is shared by every proj
 git clone https://github.com/Juan23/shipmaster ~/Projects/shipmaster
 mkdir -p ~/.claude/skills/worker-routing ~/.claude/agents
 ln -sfn ~/Projects/shipmaster/skills/attack-round ~/.claude/skills/attack-round
-ln -sf ~/Projects/shipmaster/skills/worker-routing/{SKILL.md,perf.py,run-external.sh} ~/.claude/skills/worker-routing/
+ln -sf ~/Projects/shipmaster/skills/worker-routing/{SKILL.md,perf.py,run-external.sh,usage.py} ~/.claude/skills/worker-routing/
 ln -sf ~/Projects/shipmaster/agents/*.md ~/.claude/agents/
 touch ~/.claude/skills/worker-routing/agent-performance-log.jsonl
 ```
 
 The links let `git pull` update the installed files. The log stays in `~/.claude/skills/worker-routing/`. After a pull that changes the agent list, refresh the agent links with the command above and remove broken links in `~/.claude/agents/` and `~/.claude/skills/`.
 
-You also need Claude Code with the Agent tool, `git`, Python 3, `jq`, and signed-in Codex and agy CLIs.
+You also need Claude Code with the Agent tool, `git`, Python 3, and signed-in Codex and agy CLIs.
