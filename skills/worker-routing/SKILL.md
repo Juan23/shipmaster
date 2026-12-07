@@ -7,6 +7,15 @@ Every worker dispatch is a **routing** decision backed by the performance log, a
 
 Tool: `python3 ~/.claude/skills/worker-routing/perf.py` — `route` before a dispatch, `add` after it, `rework` when its output later needs another build or test cycle, `stats` only when the user asks for statistics. The log is shared by every project (`~/.claude/skills/worker-routing/agent-performance-log.jsonl`), append-only, and owned by the tool: one `route` call and one `add` call per worker (one `add` for a whole cheap fan-out, which skips `route`), one `rework` call per defect found later, nothing else touches the file.
 
+## Claude only, for now (owner, 2026-12-07)
+
+Until the owner says otherwise, every worker is a Claude subagent. This section overrides every agy, Sol, fan-out and shadow rule below.
+
+- No agy (Neon, Hydrogen), no Codex (Sol), no cheap fan-out and no shadow runs.
+- Route every task with `--after hydrogen-high neon-medium sol-medium sol-high sonnet-high`. The ladder then starts at `opus-medium` (Opus 5.5, medium effort), the default, and escalates to `opus-high`, then `opus-xhigh`. For a review, `--after sonnet-high` is enough.
+- PR reviews stay `merge-reviewer` (rule 4).
+- On the m1air, a worker runs as `claude --model opus --effort medium`, escalating the effort as the ladder does.
+
 ## Which work comes here (owner, 2026-12-03)
 
 Every dispatch is routed here: builds, fixes and check runs, reviews (rule 4), merges, audits, diagnosis, device runs and design work.
