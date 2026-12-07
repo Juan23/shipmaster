@@ -103,14 +103,15 @@ When Herdr's service runs, in or out of a Herdr terminal, agy runs as live Herdr
 
 ### On the m1air, when the owner asks (owner, 2026-12-07)
 
-When the owner asks to use the m1 or m1air, run the workers there through Herdr, as above, with these changes (tested 2026-12-07). Never send work there unasked.
+When the owner asks to use the m1 or m1air, run the workers there through Herdr, as above, with these changes (tested 2026-12-07).
 
-- Check: `hc exec --on m1air 'command -v agy claude node'` prints all three paths. If one is missing, the m1air Herdr server lost its login PATH: when `hc exec --on m1air 'hc server status'` shows `"live":0`, restart it with `ssh m1air 'zsh -lc "hc server stop; hc server start"'`.
+- Check: `hc exec --on m1air 'command -v agy claude node'` prints all three paths. If one is missing, the m1air Herdr server lost its login PATH: when `hc exec --on m1air 'hc server status'` shows `"live":0`, restart it with `ssh m1air 'zsh -lc "hc server stop; hc server start"'`. With live terminals there, a restart would end them: tell the owner.
 - Add `--on m1air` to every `hc run`, and write each worker's address as `m1air/<worker>`. Paths there start with `/Users/Juan`; the SKC clone is `/Users/Juan/Projects/source`. Make the worktree there with `hc exec --on m1air '<git command>'`.
-- No hub: a hub here cannot parent an m1air worker, and `hc wait --children` does not reach the m1air. Wait on each worker by its address: `hc wait m1air/<worker> --timeout 540`.
-- A Claude tier runs there as a Herdr session, `claude --model <sonnet|opus> --effort <effort>`, in place of an Agent-tool subagent. Close a dialog on start with `hc keys m1air/<worker> esc`. Sol stays on this Mac: the m1air has no `codex`.
+- No hub: a terminal here cannot parent an m1air worker, and `hc wait --children` does not reach the m1air. Skip step 0 and start each worker with `--no-parent` in place of `--parent hub-<word>`. Wait on each worker by its address, `hc wait m1air/<worker> --timeout 540`, taking the workers in turn. At the end, `hc kill` and `hc rm` each `m1air/<worker>`.
+- The reply file lives on the m1air: `/Users/Juan/Projects/worker-replies/<worker>.md` (make the folder with `hc exec --on m1air 'mkdir -p /Users/Juan/Projects/worker-replies'`). Read it with `hc file read --on m1air <path>`.
+- A Claude worker tier runs there as a Herdr session, `claude --model <sonnet|opus> --effort <effort>`, in place of an Agent-tool subagent. Close a dialog on start with `hc keys m1air/<worker> esc`. PR reviews stay here as `merge-reviewer` (rule 4). Sol stays on this Mac: the m1air has no `codex`.
 - Bring the code back: the worker's branch is pushed from the m1air with `hc exec --on m1air 'git -C <worktree> push -u origin <branch>'`, then fetched here and checked as usual.
-- Ktok: run the `ls -t` above on the m1air with `hc exec --on m1air`.
+- Ktok: for agy, run the `ls -t` above on the m1air with `hc exec --on m1air`. For a Claude tier there, ktok is unknown: say so in the note.
 
 ## Shadow runs (owner, 2026-12-05)
 
