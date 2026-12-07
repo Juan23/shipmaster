@@ -101,6 +101,17 @@ When Herdr's service runs, in or out of a Herdr terminal, agy runs as live Herdr
 
 - Ktok on Herdr, the total divided by 1000, from the worker's own log (the first line of the `ls -t` below; an empty `grep -l` means no match and ktok is unknown: say so in the note): the newest file that names its worktree, so a parallel worker's log is never read. agy: the sum of every `input_tokens` and `output_tokens` in the newest `ls -t $(grep -l '<worktree>/' ~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript_full.jsonl)`.
 
+### On the m1air, when the owner asks (owner, 2026-12-07)
+
+When the owner asks to use the m1 or m1air, run the workers there through Herdr, as above, with these changes (tested 2026-12-07). Never send work there unasked.
+
+- Check: `hc exec --on m1air 'command -v agy claude node'` prints all three paths. If one is missing, the m1air Herdr server lost its login PATH: when `hc exec --on m1air 'hc server status'` shows `"live":0`, restart it with `ssh m1air 'zsh -lc "hc server stop; hc server start"'`.
+- Add `--on m1air` to every `hc run`, and write each worker's address as `m1air/<worker>`. Paths there start with `/Users/Juan`; the SKC clone is `/Users/Juan/Projects/source`. Make the worktree there with `hc exec --on m1air '<git command>'`.
+- No hub: a hub here cannot parent an m1air worker, and `hc wait --children` does not reach the m1air. Wait on each worker by its address: `hc wait m1air/<worker> --timeout 540`.
+- A Claude tier runs there as a Herdr session, `claude --model <sonnet|opus> --effort <effort>`, in place of an Agent-tool subagent. Close a dialog on start with `hc keys m1air/<worker> esc`. Sol stays on this Mac: the m1air has no `codex`.
+- Bring the code back: the worker's branch is pushed from the m1air with `hc exec --on m1air 'git -C <worktree> push -u origin <branch>'`, then fetched here and checked as usual.
+- Ktok: run the `ls -t` above on the m1air with `hc exec --on m1air`.
+
 ## Shadow runs (owner, 2026-12-05)
 
 Every routed worker task gets three shadows: the same brief, run at the same time, so the log learns where each is strong. All three run through OpenCode Go (tested 2026-12-05):
