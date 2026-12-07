@@ -101,6 +101,20 @@ When Herdr's service runs, in or out of a Herdr terminal, agy runs as live Herdr
 
 - Ktok on Herdr, the total divided by 1000, from the worker's own log (the first line of the `ls -t` below; an empty `grep -l` means no match and ktok is unknown: say so in the note): the newest file that names its worktree, so a parallel worker's log is never read. agy: the sum of every `input_tokens` and `output_tokens` in the newest `ls -t $(grep -l '<worktree>/' ~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript_full.jsonl)`.
 
+### Slow jobs on the m1air (owner, 2026-12-07)
+
+The main chat runs these steps itself. Workers cannot: a guard blocks every `hc` command of theirs that reaches another machine. The job is not routed and gets no row. A worker that fixes its result is routed as usual and runs on the m5air.
+
+`hc exec` and `hc run` run a program as given, with no shell. For `~`, `&&`, pipes or the Homebrew path, wrap the command in `zsh -lc '<command>'`. Paths on the m1air start with `/Users/Juan`. `<word>` is lowercase letters, digits and `-`, at most 26 characters.
+
+1. Check. The m1air is reachable when `hc exec --on m1air --timeout 15 true` exits 0. It is busy when `hc ls --json` lists a `live` terminal whose address starts with `m1air/` and whose name starts with `slow-`. When it is not reachable or is busy, run the job where it ran before.
+2. Code. Commit and push the branch. Then run `hc exec --on m1air git -C /Users/Juan/Projects/<clone> fetch origin <branch>` and `hc exec --on m1air git -C /Users/Juan/Projects/<clone> worktree add --detach /Users/Juan/Projects/slow-jobs/<word> FETCH_HEAD`. `<clone>` is the repository's folder there (SKC: `source`).
+3. Start. Run `hc run --on m1air --bg --no-parent --name slow-<word> --cwd /Users/Juan/Projects/slow-jobs/<word> -- zsh -lc '<install> && <command>'`. `<install>` is the job's own install command, such as `cd skc-mobile && npm ci`. Never symlink `node_modules`. The output gives the job's address, `m1air/t<n>`.
+4. Wait in the background, so the chat keeps working. Start a Bash call with `run_in_background`: `timeout <cap> sh -c 'until hc wait <address> --timeout 540 --json 2>&1 | grep -qE "\"ended\":true|\"error\""; do sleep 2; done'`. An `error` means the m1air dropped or the terminal is gone: check `hc machine ls`. `<cap>` is the job's longest normal run plus one hour, in seconds (a Tier 2 device run: 10800). The harness tells you when it ends. Exit 124 means it hit the cap: read its screen, then stop it with `hc kill <address>` or wait again.
+5. Result. `hc get <address> --json` shows `exit_code`; any code but 0 is a fail. Read the output with `hc read <address> --lines 200`. Read a log file with `hc exec --on m1air cat <file>`. Then run `hc rm <address>` and `hc exec --on m1air git -C /Users/Juan/Projects/<clone> worktree remove --force /Users/Juan/Projects/slow-jobs/<word>`.
+
+When step 2 or 3 fails, remove the terminal and the worktree, then run the job where it ran before.
+
 ## Shadow runs (owner, 2026-12-05)
 
 Every routed worker task gets three shadows: the same brief, run at the same time, so the log learns where each is strong. All three run through OpenCode Go (tested 2026-12-05):
