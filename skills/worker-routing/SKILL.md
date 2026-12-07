@@ -9,12 +9,12 @@ Tool: `python3 ~/.claude/skills/worker-routing/perf.py` — `route` before a dis
 
 ## Claude only, for now (owner, 2026-12-07)
 
-Until the owner says otherwise, every worker is a Claude subagent. This section overrides every agy, Sol, fan-out and shadow rule below.
+Until the owner says otherwise, every worker is Claude: no agy (Neon, Hydrogen), no Codex (Sol), no cheap fan-out and no shadow runs. This section overrides every agy, Sol, fan-out and shadow rule in this skill and in the attack-round skill.
 
-- No agy (Neon, Hydrogen), no Codex (Sol), no cheap fan-out and no shadow runs.
-- Route every task with `--after hydrogen-high neon-medium sol-medium sol-high sonnet-high`. The ladder then starts at `opus-medium` (Opus 5.5, medium effort), the default, and escalates to `opus-high`, then `opus-xhigh`. For a review, `--after sonnet-high` is enough.
-- PR reviews stay `merge-reviewer` (rule 4).
-- On the m1air, a worker runs as `claude --model opus --effort medium`, escalating the effort as the ladder does.
+- Every `route` call, escalations included, keeps `hydrogen-high neon-medium sol-medium sol-high sonnet-high` in `--after`, with any stalled Opus tier added. The ladder then starts at `opus-medium`, the default (unless the log marks it weak), then `opus-high`, then `opus-xhigh`. For a review, `--after sonnet-high` is enough.
+- A worker tier runs as a `general-purpose` subagent with `model: opus` and `effort` set to the tier's effort (`medium`, `high` or `xhigh`).
+- Attack round: the attacker routes `--after sonnet-high`; triage goes to a fresh Claude worker routed as above.
+- On the m1air, the check needs only `claude` and `node`, and a worker runs as `claude --model opus --effort <the tier's effort>`.
 
 ## Which work comes here (owner, 2026-12-03)
 
