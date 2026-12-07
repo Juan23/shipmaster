@@ -9,7 +9,7 @@ Tool: `python3 ~/.claude/skills/worker-routing/perf.py` — `route` before a dis
 
 ## Which work comes here (owner, 2026-12-03)
 
-Every dispatch is routed here: builds, fixes and check runs, reviews (rule 4), merges, audits, diagnosis, device runs and design work.
+Every dispatch is routed here: builds, fixes and check runs, reviews (rule 4), merges, audits, diagnosis, device runs and design work. The one exception is a slow job on the m1air (below).
 
 - agy goes first (owner, 2026-12-06): Neon (agy, Gemini) is the default worker and Hydrogen (agy, Gemini) takes cheap work. Sol (`gpt-6.2-sol`, Codex CLI) takes over when agy is out of quota or its tiers have stalled. Claude comes last.
 - Claude orchestrates, reviews, and takes worker tasks as a fallback.
@@ -100,6 +100,20 @@ When Herdr's service runs, in or out of a Herdr terminal, agy runs as live Herdr
 7. Read the reply file, then `hc kill <worker>` and `hc rm <worker>`. When the session's work is over: `hc kill hub-<word>` and `hc rm hub-<word>`.
 
 - Ktok on Herdr, the total divided by 1000, from the worker's own log (the first line of the `ls -t` below; an empty `grep -l` means no match and ktok is unknown: say so in the note): the newest file that names its worktree, so a parallel worker's log is never read. agy: the sum of every `input_tokens` and `output_tokens` in the newest `ls -t $(grep -l '<worktree>/' ~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript_full.jsonl)`.
+
+### Slow jobs on the m1air (owner, 2026-12-07)
+
+The main chat runs these steps itself. Workers cannot: a guard blocks every `hc` command of theirs that reaches another machine. The job is not routed and gets no row. A worker that fixes its result is routed as usual and runs on the m5air.
+
+`hc exec` and `hc run` run a program as given, with no shell. For `~`, `&&`, pipes or the Homebrew path, wrap the command in `zsh -lc '<command>'`. Paths on the m1air start with `/Users/Juan`. `<word>` is lowercase letters, digits and `-`, at most 26 characters.
+
+1. Check. The m1air is reachable when `hc exec --on m1air --timeout 15 true` exits 0. It is busy when `hc ls --json` lists a `live` terminal whose address starts with `m1air/` and whose name starts with `slow-`. When it is not reachable or is busy, run the job where it ran before.
+2. Code. Commit and push the branch, and note its commit, `<sha>` (`git rev-parse HEAD`). Then run `hc exec --on m1air git -C /Users/Juan/Projects/<clone> fetch origin <branch>` and `hc exec --on m1air git -C /Users/Juan/Projects/<clone> worktree add --detach /Users/Juan/Projects/slow-jobs/<word> <sha>`. Use the commit, never `FETCH_HEAD`: other sessions on the m1air fetch in the same clone. `<clone>` is the repository's folder there (SKC: `source`).
+3. Start. Run `hc run --on m1air --bg --no-parent --name slow-<word> --cwd /Users/Juan/Projects/slow-jobs/<word> -- zsh -lc '<install> && <command>'`. `<install>` is the job's own install command, such as `cd skc-mobile && npm ci`. Never symlink `node_modules`. The output gives the job's address, `m1air/t<n>`.
+4. Wait in the background, so the chat keeps working. Start a Bash call with `run_in_background`: `timeout <cap> sh -c 'until hc wait <address> --timeout 540 --json 2>&1 | grep -qE "\"ended\":true|\"error\""; do sleep 2; done'`. An `error` means the m1air dropped or the terminal is gone: check `hc machine ls`, and wait again once step 1's check passes. When the m1air passes it and `hc get <address>` still says `not_found`, the job is gone: treat it as a fail and go to step 5's copy and cleanup. `<cap>` is the job's longest normal run plus one hour, in seconds (a Tier 2 device run: 10800). The harness tells you when it ends. Exit 124 means it hit the cap: read its screen, then stop it with `hc kill <address>` or wait again.
+5. Result. Go on only when `hc get <address> --json` shows `"state":"finished"`; while it is `live`, the job still runs, so wait again. Its `exit_code` must be 0; any other value, `null` included, is a fail. Read the output with `hc read <address> --lines 200`. Copy the files the job wrote that you need, such as logs and screenshots, with `scp -r m1air:/Users/Juan/Projects/slow-jobs/<word>/<path> <scratchpad>/`. If the copy fails, stop and keep the worktree. Then run `hc rm <address>` and `hc exec --on m1air git -C /Users/Juan/Projects/<clone> worktree remove --force /Users/Juan/Projects/slow-jobs/<word>`.
+
+When step 2 or 3 fails, remove the terminal and the worktree, then run the job where it ran before.
 
 ## Shadow runs (owner, 2026-12-05)
 
