@@ -39,7 +39,7 @@ trap cleanup EXIT
 trap 'exit 143' TERM HUP INT # bash runs this after the running git exits, so cleanup sees the finished worktree
 
 # One round per folder: mkdir is the atomic claim, so a second round touches nothing here.
-# shortcut: a TERM between mkdir and LOCKED=1 leaves the lock behind; the next round's refusal names it.
+# shortcut: a TERM between mkdir and LOCKED=1 leaves the lock behind, and the next round's refusal names it; upgrade by claiming the lock in a trap-safe step if that ever happens.
 mkdir "$OUT/.lock" 2>/dev/null && LOCKED=1 || { echo "a round is already running in $OUT; if none is, delete $OUT/.lock" >&2; exit 2; }
 for who in codex agy; do
   [ ! -e "$OUT/wt-$who" ] || { echo "a killed round left $OUT/wt-$who: run git worktree remove -f -f $OUT/wt-$who (or git worktree prune)" >&2; exit 2; }
@@ -62,7 +62,7 @@ limited() {
     my $secs = shift;
     my $pid = fork() // exit 1;
     if ($pid == 0) { setpgrp(0, 0); exec @ARGV or exit 127; }
-    # shortcut: a TERM before this line kills the wrapper but not its reviewer; the window is microseconds, so no guard
+    # shortcut: a TERM before this line kills the wrapper but not its reviewer; the window is microseconds; upgrade by setting the handler before the fork if it ever matters
     $SIG{TERM} = $SIG{HUP} = sub { kill "KILL", -$pid; exit 143; };  # a stopped round must not leave the model running
     local $SIG{ALRM} = sub { kill "KILL", -$pid; waitpid($pid, 0); exit 142; };
     alarm $secs;
@@ -71,9 +71,9 @@ limited() {
   ' "$secs" "$@" < /dev/null
 }
 
-prompt_for() { # prompt_for <attacker>: fails when a prompt file is missing or empty, so no attacker runs without its rules
+prompt_for() { # prompt_for <attacker>: fails when a prompt file is missing, empty or unreadable, so no attacker runs without its rules
   [ -s "$HERE/prompts/common.md" ] || return 1
-  local text; text="$(cat "$HERE/prompts/common.md")"
+  local text; text="$(cat "$HERE/prompts/common.md")" || return 1
   printf '%s\n' "${text//\{\{BASE\}\}/$BASE_SHA}"
   if [ "$1" = agy ]; then [ -s "$HERE/prompts/agy.md" ] && cat "$HERE/prompts/agy.md" || return 1; fi
 }
@@ -129,7 +129,7 @@ wait
     echo "- $who: ${status:-failed (no status)}"
   done
   for who in $ATTACKERS; do
-    [ -s "$OUT/$who.md" ] && { echo; echo "## $who"; echo; cat "$OUT/$who.md"; }
+    if [ -s "$OUT/$who.md" ]; then echo; echo "## $who"; echo; cat "$OUT/$who.md"; fi
   done
 } > "$OUT/findings.md" || exit 1
 sed '/^## /,$d' "$OUT/findings.md" | grep '^-\|^#'

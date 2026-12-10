@@ -228,6 +228,7 @@ child_exited "$T/agy-timed-out-child" && pass "a timed-out agy leaves no child p
 
 run agy-failed FAKE_AGY=fail
 grep -q "^- agy: failed (exit 1, see agy.err)$" "$T/out-agy-failed/findings.md" && pass "a failed agy review is reported as failed" || fail "failed agy review not reported"
+[ "$(cat "$T/agy-failed.exit")" = 0 ] && grep -q "^findings: " "$T/agy-failed.log" && pass "a failed last attacker still gives exit 0 and the summary" || fail "a failed attacker aborted the round (exit $(cat "$T/agy-failed.exit"))"
 
 "$SCRIPT" --base HEAD~1 --out "$T/out-only-agy" --only agy > /dev/null 2>&1
 F="$T/out-only-agy/findings.md"
@@ -329,7 +330,7 @@ kill -TERM "$cancel"
 wait "$cancel" 2>/dev/null
 [ ! -e "$T/out-cancel/findings.md" ] && [ ! -e "$T/out-cancel/.lock" ] && pass "a cancelled round leaves no earlier findings.md and releases the folder" || fail "stale findings.md or lock after a cancelled round"
 
-# An unreadable agy prompt file means agy gets no review call, and codex is unaffected.
+# A missing or empty agy prompt file means agy gets no review call, and codex is unaffected.
 for broken in missing empty; do
   rm -rf "$T/skill-noprompt" "$T/noprompt-child"
   cp -R "$HERE" "$T/skill-noprompt" && rm "$T/skill-noprompt/prompts/agy.md"
@@ -338,6 +339,16 @@ for broken in missing empty; do
   F="$T/out-noprompt-$broken/findings.md"
   grep -q "^- agy: failed (no prompt)$" "$F" && grep -q "^- codex: done$" "$F" && [ ! -e "$T/noprompt-child" ] && pass "a $broken agy prompt fails agy without a review call" || fail "agy reviewed with a $broken prompt file"
 done
+
+# A prompt file that exists but cannot be read stops both attackers before any review call.
+if [ "$(id -u)" = 0 ]; then echo "note: running as root, skipping the unreadable common.md test"; else
+  rm -rf "$T/skill-noread" "$T/noread-codex-child" "$T/noread-agy-child"
+  cp -R "$HERE" "$T/skill-noread" && chmod 000 "$T/skill-noread/prompts/common.md"
+  FAKE_CODEX=hang FAKE_AGY=hang CODEX_CHILD_PID_FILE="$T/noread-codex-child" AGY_CHILD_PID_FILE="$T/noread-agy-child" "$T/skill-noread/attack-round.sh" --base HEAD~1 --out "$T/out-noread" > /dev/null 2>&1
+  F="$T/out-noread/findings.md"
+  chmod 644 "$T/skill-noread/prompts/common.md"
+  grep -q "^- agy: failed (no prompt)$" "$F" && grep -q "^- codex: failed (no prompt)$" "$F" && [ ! -e "$T/noread-codex-child" ] && [ ! -e "$T/noread-agy-child" ] && pass "an unreadable common.md fails both attackers without a review call" || fail "an attacker reviewed with an empty prompt"
+fi
 
 # A findings.md that cannot be written is a failed round, not a silent success.
 mkdir -p "$T/out-nowrite/findings.md"

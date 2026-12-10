@@ -53,7 +53,7 @@ def agy_tightest(out):
         pct = re.fullmatch(r"(\d+)%", m[2])
         if not pct:
             raise RuntimeError(f"agy /quota {m[1]} line is unreadable: {m[2]!r}")
-        if not re.match(r"\d{4}-\d{2}-\d{2}", m[3]):
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?", m[3]):
             raise RuntimeError(f"agy /quota {m[1]} reset is not a timestamp: {m[3]!r}")
         seen[m[1]] = (int(pct[1]), f"{m[3]} ({'5-hour' if m[1] == 'Five Hour' else 'weekly'})")
     if len(seen) < 2:
@@ -84,7 +84,8 @@ if __name__ == "__main__":
                        quota.replace(" 2026-12-13T02:39:29Z", ""),  # weekly reset missing
                        quota.replace(" 2026-12-10T16:12:40Z", ""),  # five-hour reset missing
                        quota.replace("2026-12-13T02:39:29Z", "unavailable"),  # reset is not a timestamp
-                       quota.replace("2026-12-13T02:39:29Z", "2026-invalid"),
+                       quota.replace("2026-12-13T02:39:29Z", "2026-invalid"),  # no full date
+                       quota.replace("2026-12-13T02:39:29Z", "2026-12-13garbage"),  # trailing text after the date
                        ""):
             try:
                 agy_tightest(broken)
