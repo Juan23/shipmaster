@@ -330,11 +330,19 @@ wait "$cancel" 2>/dev/null
 [ ! -e "$T/out-cancel/findings.md" ] && [ ! -e "$T/out-cancel/.lock" ] && pass "a cancelled round leaves no earlier findings.md and releases the folder" || fail "stale findings.md or lock after a cancelled round"
 
 # An unreadable agy prompt file means agy gets no review call, and codex is unaffected.
-cp -R "$HERE" "$T/skill-noprompt" && rm "$T/skill-noprompt/prompts/agy.md"
-rm -f "$T/noprompt-child"
-FAKE_AGY=hang AGY_CHILD_PID_FILE="$T/noprompt-child" "$T/skill-noprompt/attack-round.sh" --base HEAD~1 --out "$T/out-noprompt" > /dev/null 2>&1
-F="$T/out-noprompt/findings.md"
-grep -q "^- agy: failed (no prompt)$" "$F" && grep -q "^- codex: done$" "$F" && [ ! -e "$T/noprompt-child" ] && pass "an unreadable agy prompt fails agy without a review call" || fail "agy reviewed without its prompt rules"
+for broken in missing empty; do
+  rm -rf "$T/skill-noprompt" "$T/noprompt-child"
+  cp -R "$HERE" "$T/skill-noprompt" && rm "$T/skill-noprompt/prompts/agy.md"
+  [ "$broken" = empty ] && : > "$T/skill-noprompt/prompts/agy.md"
+  FAKE_AGY=hang AGY_CHILD_PID_FILE="$T/noprompt-child" "$T/skill-noprompt/attack-round.sh" --base HEAD~1 --out "$T/out-noprompt-$broken" > /dev/null 2>&1
+  F="$T/out-noprompt-$broken/findings.md"
+  grep -q "^- agy: failed (no prompt)$" "$F" && grep -q "^- codex: done$" "$F" && [ ! -e "$T/noprompt-child" ] && pass "a $broken agy prompt fails agy without a review call" || fail "agy reviewed with a $broken prompt file"
+done
+
+# A findings.md that cannot be written is a failed round, not a silent success.
+mkdir -p "$T/out-nowrite/findings.md"
+"$SCRIPT" --only codex --base HEAD~1 --out "$T/out-nowrite" > "$T/nowrite.log" 2>&1; code=$?
+[ "$code" != 0 ] && ! grep -q "^findings:" "$T/nowrite.log" && pass "an unwritable findings.md exits nonzero" || fail "unwritable findings.md reported as success (exit $code)"
 
 # ATTACK DONE must close the answer; the ping must be exactly pong.
 run partial FAKE_AGY=partial FAKE_CODEX=partial
