@@ -39,7 +39,7 @@ Run this in the background from the branch's checkout. Allow up to two minutes f
 ```
 
 - Add `--only codex` or `--only agy` to run one attacker.
-- One round at a time per `--out` folder: a second run is refused while either attacker's worktree exists.
+- One round at a time per `--out` folder: it holds `<out>/.lock` while it runs, and a second run exits 2. Delete the lock only if no round is running. A killed round can leave a worktree: the error names the `git worktree remove -f -f` command.
 - Stop a background round with TERM (`kill <pid>`): a background job ignores Ctrl+C. The script then stops every attacker it started and removes its worktrees.
 - Each attacker runs in its own throwaway worktree at the branch's commit, deleted at the end, also when the round is stopped.
 - Codex runs `gpt-6.2-sol` at medium effort in its read-only sandbox.
@@ -48,7 +48,7 @@ Run this in the background from the branch's checkout. Allow up to two minutes f
 - Each review gets 20 minutes by default (`ATTACK_LIMIT` in seconds), each ping two (`PING_LIMIT`). At the limit, the attacker and its child processes are stopped. The wall time is the slower attacker, not the sum.
 - The `--out` folder contains `findings.md`: one status line per attacker that ran (`done`, `timeout`, `failed` or `skipped`), then a `## codex` and a `## agy` section with the answers.
 - `done` needs the answer's final `ATTACK DONE` line; an answer without it is `failed`, and its text stays in `<attacker>.md`. `skipped` or `failed`: see the quota rules above. `timeout`: tell the owner one line (the status line and its `*.err` file in the `--out` folder) and carry on with the merge-reviewer round.
-- agy runs only commands on `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`, and one refusal ends its run with no output. Its prompt (`prompts/agy.md`) bans the command shapes its safety check refuses: `find -exec`, the words pkill, killall and kill, commands in parentheses, inline scripts. Keep those lines when you change the prompt. A repo script called by its path is refused: tell agy to run `bash <script>` or `node <script>`.
+- agy runs only commands on `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`, and one refusal ends its run with no output. Its prompt (`prompts/agy.md`) bans the command shapes its safety check refuses: `find -exec`, the words pkill, killall and kill, commands in parentheses, inline scripts. Its allow-list line (git, rg, grep, sed, cat, head, tail, ls, wc by name; no bash, sh or the code under review) is one of them. Keep all those lines when you change the prompt.
 
 ## Run: Claude
 
@@ -56,7 +56,7 @@ Spawn a new background subagent at the tier `perf.py route --type review --compl
 
 ## Triage
 
-A fresh Claude agent (`perf.py route --type audit`) that is not the builder checks each finding against the code.
+A fresh Claude agent (`perf.py route --type audit --complexity <#.#>`) that is not the builder checks each finding against the code.
 - Keep it only if its scenario holds. Drop findings without a scenario.
 - For each kept finding, the builder writes the failing test it names (`/tdd`), then the fix. Charge it to the builder with `perf.py rework` (worker-routing).
 - The attack fixes and the same round's merge-reviewer fixes land as one commit. Never show the merge-reviewer the attack findings: it must not have seen the work.

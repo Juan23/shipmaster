@@ -302,26 +302,39 @@ rm -f "$R/.git/hooks/post-checkout"
 [ "$code" = 2 ] && [ ! -e "$T/out-hook/wt-agy" ] && [ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "a failed worktree add leaves no worktree behind" || fail "failed worktree add left a worktree (exit $code)"
 git -C "$R" worktree prune
 
-# TERM in the gap between the ping and the review must stop the review from starting.
-mkdir -p "$T/catbin"
-cat > "$T/catbin/cat" <<EOF5
+# Two rounds started together on a fresh --out: one claims the folder, the other exits 2 and touches nothing.
+cat > "$T/gitbin/git" <<EOF6
 #!/bin/bash
-case "\$*" in *common.md) sleep 3;; esac
-exec /bin/cat "\$@"
-EOF5
-chmod +x "$T/catbin/cat"
-rm -f "$T/gap-child"
-PATH="$T/catbin:$PATH" FAKE_AGY=hang AGY_CHILD_PID_FILE="$T/gap-child" ATTACK_LIMIT=30 "$SCRIPT" --only agy --base HEAD~1 --out "$T/out-gap" > /dev/null 2>&1 &
-gap=$!
+case "\$*" in *"worktree add"*) sleep 2;; esac
+exec "$(command -v git)" "\$@"
+EOF6
+PATH="$T/gitbin:$PATH" "$SCRIPT" --base HEAD~1 --out "$T/out-race" > /dev/null 2>&1 &
+raceA=$!
+PATH="$T/gitbin:$PATH" "$SCRIPT" --base HEAD~1 --out "$T/out-race" > /dev/null 2>&1 &
+raceB=$!
+wait "$raceA"; codeA=$?
+wait "$raceB"; codeB=$?
+F="$T/out-race/findings.md"
+[ "$(printf '%s\n' "$codeA" "$codeB" | sort | tr '\n' ' ')" = "0 2 " ] && grep -q "^- codex: done$" "$F" && grep -q "^- agy: done$" "$F" && [ ! -e "$T/out-race/.lock" ] && pass "of two simultaneous rounds one runs and the other is refused (exits $codeA and $codeB)" || fail "simultaneous rounds not exclusive (exits $codeA and $codeB)"
+
+# A cancelled round must not leave the previous round's findings.
+"$SCRIPT" --only agy --base HEAD~1 --out "$T/out-cancel" > /dev/null 2>&1
+FAKE_SLEEP=5 "$SCRIPT" --only agy --base HEAD~1 --out "$T/out-cancel" > /dev/null 2>&1 &
+cancel=$!
 for attempt in 1 2 3 4 5 6 7 8; do
-  [ -s "$T/out-gap/agy-ping.md" ] && break
+  [ -d "$T/out-cancel/wt-agy" ] && [ -s "$T/out-cancel/agy-ping.md" ] && break
   sleep 1
 done
-sleep 1
-kill -TERM "$gap"
-wait "$gap" 2>/dev/null
-sleep 5
-[ ! -s "$T/gap-child" ] && pass "TERM between the ping and the review starts no review" || fail "a review started after the round was stopped"
+kill -TERM "$cancel"
+wait "$cancel" 2>/dev/null
+[ ! -e "$T/out-cancel/findings.md" ] && [ ! -e "$T/out-cancel/.lock" ] && pass "a cancelled round leaves no earlier findings.md and releases the folder" || fail "stale findings.md or lock after a cancelled round"
+
+# An unreadable agy prompt file means agy gets no review call, and codex is unaffected.
+cp -R "$HERE" "$T/skill-noprompt" && rm "$T/skill-noprompt/prompts/agy.md"
+rm -f "$T/noprompt-child"
+FAKE_AGY=hang AGY_CHILD_PID_FILE="$T/noprompt-child" "$T/skill-noprompt/attack-round.sh" --base HEAD~1 --out "$T/out-noprompt" > /dev/null 2>&1
+F="$T/out-noprompt/findings.md"
+grep -q "^- agy: failed (no prompt)$" "$F" && grep -q "^- codex: done$" "$F" && [ ! -e "$T/noprompt-child" ] && pass "an unreadable agy prompt fails agy without a review call" || fail "agy reviewed without its prompt rules"
 
 # ATTACK DONE must close the answer; the ping must be exactly pong.
 run partial FAKE_AGY=partial FAKE_CODEX=partial

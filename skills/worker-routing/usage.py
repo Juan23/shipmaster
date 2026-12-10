@@ -53,6 +53,8 @@ def agy_tightest(out):
         pct = re.fullmatch(r"(\d+)%", m[2])
         if not pct:
             raise RuntimeError(f"agy /quota {m[1]} line is unreadable: {m[2]!r}")
+        if not re.match(r"\d{4}-", m[3]):
+            raise RuntimeError(f"agy /quota {m[1]} reset is not a timestamp: {m[3]!r}")
         seen[m[1]] = (int(pct[1]), f"{m[3]} ({'5-hour' if m[1] == 'Five Hour' else 'weekly'})")
     if len(seen) < 2:
         raise RuntimeError("agy /quota needs both the Gemini five-hour and weekly lines")
@@ -81,6 +83,7 @@ if __name__ == "__main__":
                        quota.replace("88%", "unavailable"),
                        quota.replace(" 2026-12-13T02:39:29Z", ""),  # weekly reset missing
                        quota.replace(" 2026-12-10T16:12:40Z", ""),  # five-hour reset missing
+                       quota.replace("2026-12-13T02:39:29Z", "unavailable"),  # reset is not a timestamp
                        ""):
             try:
                 agy_tightest(broken)

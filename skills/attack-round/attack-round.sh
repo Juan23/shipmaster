@@ -29,22 +29,26 @@ SHA="$(git -C "$REPO" rev-parse HEAD)"
 BASE_SHA="$(git -C "$REPO" rev-parse --verify -q "$BASE^{commit}")" || { echo "unknown base: $BASE" >&2; exit 2; }
 OUT="${OUT:-${TMPDIR:-/tmp}/attack-round-${SHA:0:8}}"
 mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd)" || { echo "cannot use --out $OUT as a folder" >&2; exit 2; }
-# A round already running in this folder, whichever attackers it runs, must keep its files and its findings.md.
+# Each attacker gets its own detached worktree: it pins the review to this commit, and neither sees the other's files.
+LOCKED="" ADDED=""
+# Two forces: a run killed hard can leave a locked worktree.
+cleanup() {
+  for who in $ADDED; do git -C "$REPO" worktree remove -f -f "$OUT/wt-$who" 2>/dev/null; done
+  [ -z "$LOCKED" ] || rmdir "$OUT/.lock"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM HUP INT # bash runs this after the running git exits, so cleanup sees the finished worktree
+
+# One round per folder: mkdir is the atomic claim, so a second round touches nothing here.
+mkdir "$OUT/.lock" 2>/dev/null && LOCKED=1 || { echo "a round is already running in $OUT; if none is, delete $OUT/.lock" >&2; exit 2; }
 for who in codex agy; do
-  [ ! -e "$OUT/wt-$who" ] || { echo "a round is already running in $OUT; if it is left over, run: git worktree remove -f -f $OUT/wt-$who (or git worktree prune)" >&2; exit 2; }
+  [ ! -e "$OUT/wt-$who" ] || { echo "a killed round left $OUT/wt-$who: run git worktree remove -f -f $OUT/wt-$who (or git worktree prune)" >&2; exit 2; }
 done
 # A reused folder must not show an earlier run's outputs under this run's status lines.
+rm -f "$OUT/findings.md"
 for who in codex agy; do
   rm -f "$OUT/$who.md" "$OUT/$who.err" "$OUT/$who.status" "$OUT/$who-ping.md" "$OUT/$who-ping.err"
 done
-
-# Each attacker gets its own detached worktree: it pins the review to this commit, and neither sees the other's files.
-# Cleanup removes only the worktrees this run added: an overlapping run on the same --out owns the others.
-ADDED=""
-# Two forces: git keeps a worktree locked while its add is still running.
-cleanup() { for who in $ADDED; do git -C "$REPO" worktree remove -f -f "$OUT/wt-$who" 2>/dev/null; done; }
-trap cleanup EXIT
-trap 'exit 143' TERM HUP INT # bash runs this after the running git exits, so cleanup sees the finished worktree
 for who in $ATTACKERS; do
   ADDED="$ADDED $who" # kept when the add fails: git may have registered the worktree before a hook failed
   git -C "$REPO" worktree add -q --detach "$OUT/wt-$who" "$SHA" || exit 2
@@ -57,6 +61,7 @@ limited() {
     my $secs = shift;
     my $pid = fork() // exit 1;
     if ($pid == 0) { setpgrp(0, 0); exec @ARGV or exit 127; }
+    # shortcut: a TERM before this line kills the wrapper but not its reviewer; the window is microseconds, so no guard
     $SIG{TERM} = $SIG{HUP} = sub { kill "KILL", -$pid; exit 143; };  # a stopped round must not leave the model running
     local $SIG{ALRM} = sub { kill "KILL", -$pid; waitpid($pid, 0); exit 142; };
     alarm $secs;
@@ -65,10 +70,10 @@ limited() {
   ' "$secs" "$@" < /dev/null
 }
 
-prompt_for() { # prompt_for <attacker>
-  local text; text="$(cat "$HERE/prompts/common.md")"
+prompt_for() { # prompt_for <attacker>: fails when a prompt file cannot be read, so no attacker runs without its rules
+  local text; text="$(cat "$HERE/prompts/common.md")" || return 1
   printf '%s\n' "${text//\{\{BASE\}\}/$BASE_SHA}"
-  [ "$1" = agy ] && cat "$HERE/prompts/agy.md"
+  if [ "$1" = agy ]; then cat "$HERE/prompts/agy.md" || return 1; fi
 }
 
 ask() { # ask <attacker> <seconds> <ping|review> <prompt> <answer file> <error file>
@@ -88,11 +93,12 @@ last_line() { # the last non-empty line, trimmed
 }
 
 attack_one() { # attack_one <attacker>: runs in a subshell and leaves its status in $OUT/<attacker>.status
-  local who="$1" ping code status
+  local who="$1" ping code status prompt
   ask "$who" "$PING_LIMIT" ping "Reply with just: pong" "$OUT/$who-ping.md" "$OUT/$who-ping.err"; ping=$?
   [ "$ping" = "$TIMED_OUT" ] && echo "no answer within ${PING_LIMIT}s" >> "$OUT/$who-ping.err"
   if [ "$ping" = 0 ] && [ "$(last_line "$OUT/$who-ping.md")" = pong ]; then
-    ask "$who" "$LIMIT" review "$(prompt_for "$who")" "$OUT/$who.md" "$OUT/$who.err"; code=$?
+    prompt="$(prompt_for "$who")" || { echo "failed (no prompt)" > "$OUT/$who.status"; return; }
+    ask "$who" "$LIMIT" review "$prompt" "$OUT/$who.md" "$OUT/$who.err"; code=$?
     if [ "$code" = "$TIMED_OUT" ]; then status=timeout
     elif [ "$code" = 0 ] && [ -s "$OUT/$who.md" ]; then
       if [ "$(last_line "$OUT/$who.md")" = "ATTACK DONE" ]; then status=done; else status="failed (no ATTACK DONE, see $who.md)"; fi
@@ -103,16 +109,13 @@ attack_one() { # attack_one <attacker>: runs in a subshell and leaves its status
   echo "$status" > "$OUT/$who.status"
 }
 
-# A stopped round must not leave an attacker running. Job control gives each worker its own process group, and a
-# signal to the group reaches the worker and its wrapper alike, whatever the worker is about to start.
+# Job control gives each worker its own process group: a signal to the group stops the worker and its wrapper together.
 set -m
-PIDS=""
-stop_round() { for p in $PIDS; do kill -TERM -- "-$p" 2>/dev/null; done; exit 143; }
+stop_round() { for p in $(jobs -p); do kill -TERM -- "-$p" 2>/dev/null; done; exit 143; }
 trap stop_round TERM HUP INT
 
 for who in $ATTACKERS; do
   attack_one "$who" &
-  PIDS="$PIDS $!"
 done
 wait
 
