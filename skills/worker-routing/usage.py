@@ -45,13 +45,19 @@ def sol():
     raise RuntimeError("codex app-server gave no rate limits")
 
 
+def agy_tightest(out):
+    """The Gemini window (five-hour or weekly) with the least left, as (percent left, "reset (window)")."""
+    windows = [(int(m[2]), f"{m[3]} ({'5-hour' if m[1] == 'Five Hour' else 'weekly'})")
+               for m in re.finditer(r"Gemini Models\s+(Five Hour|Weekly) Limit Remaining\s+(\d+)%\s+(\S+)", out)]
+    if not windows:
+        raise RuntimeError("agy /quota has no Gemini limit line")
+    return min(windows)
+
+
 def agy():
     out = subprocess.run(["agy", "-p", "/quota", "--print-timeout", "60s"], stdin=subprocess.DEVNULL,
                          capture_output=True, text=True, timeout=90).stdout
-    m = re.search(r"Gemini Models\s+Five Hour Limit Remaining\s+(\d+)%\s+(\S+)", out)
-    if not m:
-        raise RuntimeError("agy /quota has no Gemini five-hour line")
-    return int(m[1]), m[2]
+    return agy_tightest(out)
 
 
 if __name__ == "__main__":
@@ -61,6 +67,11 @@ if __name__ == "__main__":
         light, heavy = {"usedPercent": 10, "resetsAt": 0}, {"usedPercent": 85, "resetsAt": 3600}
         assert tightest({"primary": light, "secondary": heavy}) == (15, "1970-01-01T01:00:00+00:00", "weekly")
         assert tightest({"primary": heavy, "secondary": light})[2] == "5-hour"
+        quota = ("Gemini Models Weekly Limit Remaining 46% 2026-12-13T02:39:29Z\n"
+                 "Gemini Models Five Hour Limit Remaining 88% 2026-12-10T16:12:40Z\n")
+        assert agy_tightest(quota) == (46, "2026-12-13T02:39:29Z (weekly)")
+        assert agy_tightest(quota.replace("46%", "99%"))[1].endswith("(5-hour)")
+        assert agy_tightest(quota.split("\n")[1]) == (88, "2026-12-10T16:12:40Z (5-hour)")
         sys.exit(print("ok"))
     for name, read, floor in (("sol", sol, True), ("agy", agy, False)):
         try:

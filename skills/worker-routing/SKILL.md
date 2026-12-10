@@ -27,11 +27,11 @@ Every worker task, whatever its type, routes on the Claude ladder: `sonnet-high`
 
 ## Second opinions
 
-For a short check of a Claude plan or diagnosis by another model. Run `python3 ~/.claude/skills/worker-routing/usage.py` first: ask Sol only on `ok`, agy unless `skip`. Both run read-only from the repo checkout:
+For a short check of a Claude plan or diagnosis by another model. Run `python3 ~/.claude/skills/worker-routing/usage.py` first: ask Sol on `ok` or `small` (a second opinion is a small task), agy unless `skip`. Run from the repo checkout. Codex has a read-only sandbox; agy has none, so its prompt carries the no-write lines:
 
 ```bash
-codex exec -m gpt-6.2-sol -c model_reasoning_effort=medium --sandbox read-only --skip-git-repo-check --ephemeral -o <answer file> "<question>"
-agy -p "<question, then the lines of skills/attack-round/prompts/agy.md>" --model gemini-4-hydrogen-high --mode plan --print-timeout 0 --output-format text > <answer file>
+codex exec -m gpt-6.2-sol -c model_reasoning_effort=medium --sandbox read-only --skip-git-repo-check --ephemeral -o <answer file> "<question>" < /dev/null
+agy -p "<question, then the lines of ~/.claude/skills/attack-round/prompts/agy.md>" --model gemini-4-hydrogen-high --mode accept-edits --print-timeout 0 --output-format text < /dev/null > <answer file>
 ```
 
 ## Dispatch

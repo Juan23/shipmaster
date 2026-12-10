@@ -25,7 +25,7 @@ PY
 }
 
 mkdir -p "$T/bin"
-# Fake codex: FAKE_CODEX = ok | quota | down | hang | fail | no-end (no final ATTACK DONE line).
+# Fake codex: FAKE_CODEX = ok | quota | down | hang | fail | chatty (ping answer is not exactly pong) | no-end (no final ATTACK DONE line) | partial (ATTACK DONE is not the last line).
 cat > "$T/bin/codex" <<'EOF2'
 #!/bin/bash
 out=""; sandbox=""; prompt=""
@@ -37,6 +37,7 @@ done
 if [[ "$prompt" == *"Reply with just: pong"* ]]; then
   [ "$behavior" = quota ] && { echo "You've hit your usage limit." >&2; exit 1; }
   [ "$behavior" = down ] && sleep 30
+  [ "$behavior" = chatty ] && { echo "I could not return pong" > "$out"; exit 0; }
   echo pong > "$out"
   [ "$behavior" = pong-exit-1 ] && exit 1
   exit 0
@@ -54,13 +55,17 @@ esac
 sleep "${FAKE_SLEEP:-0}"
 printf 'CODEX finding (%s)\n- bullet inside finding\n' "$(printf '%s\n' "$prompt" | grep -o 'commit in [^ ]*\.\.HEAD' | head -n 1)" > "$out"
 [[ "$prompt" == *"Do not start other agents"* ]] && echo "has-agy-lines" >> "$out"
-[ "$behavior" = no-end ] || echo "ATTACK DONE" >> "$out"
+case "$behavior" in
+  no-end) ;;
+  partial) printf 'ATTACK DONE\nPartial finding\n' >> "$out";;
+  *) echo "ATTACK DONE" >> "$out";;
+esac
 exit 0
 EOF2
 chmod +x "$T/bin/codex"
 export CODEX_BIN="$T/bin/codex"
 
-# Fake agy: FAKE_AGY = ok | quota | down | hang | fail | no-end. Exits 2 unless called in plan mode on the pinned model.
+# Fake agy: FAKE_AGY as FAKE_CODEX. Exits 2 unless called in accept-edits mode on the pinned model.
 cat > "$T/bin/agy" <<'EOF3'
 #!/bin/bash
 prompt="" mode="" model="" timeout="" format=""
@@ -68,11 +73,12 @@ behavior="${FAKE_AGY:-ok}"
 while [ $# -gt 0 ]; do
   case "$1" in -p) prompt="$2"; shift 2;; --mode) mode="$2"; shift 2;; --model) model="$2"; shift 2;; --print-timeout) timeout="$2"; shift 2;; --output-format) format="$2"; shift 2;; *) exit 2;; esac
 done
-[ "$mode" = plan ] && [ "$model" = gemini-4-hydrogen-high ] || exit 2
+[ "$mode" = accept-edits ] && [ "$model" = gemini-4-hydrogen-high ] || exit 2
 if [[ "$prompt" == *"Reply with just: pong"* ]]; then
   [ "$timeout" = 60s ] || exit 2
   [ "$behavior" = quota ] && { echo "You've hit your usage limit." >&2; exit 1; }
   [ "$behavior" = down ] && sleep 30
+  [ "$behavior" = chatty ] && { echo "I could not return pong"; exit 0; }
   echo pong
   exit 0
 fi
@@ -88,7 +94,11 @@ esac
 sleep "${FAKE_SLEEP:-0}"
 echo "AGY finding"
 [[ "$prompt" == *"Do not start other agents"* ]] && echo "has-agy-lines"
-[ "$behavior" = no-end ] || echo "ATTACK DONE"
+case "$behavior" in
+  no-end) ;;
+  partial) printf 'ATTACK DONE\nPartial finding\n';;
+  *) echo "ATTACK DONE";;
+esac
 exit 0
 EOF3
 chmod +x "$T/bin/agy"
@@ -129,7 +139,7 @@ F="$T/out-all-ok/findings.md"
 grep -q "CODEX finding" "$F" && grep -q "^- codex: done$" "$F" && pass "codex reviewed the change in a read-only sandbox" || fail "codex finding missing"
 [ "$(cat "$T/all-ok.exit")" = 0 ] && pass "exit 0" || fail "exit $(cat "$T/all-ok.exit")"
 [ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "throwaway worktrees removed" || fail "worktree left behind"
-grep -q "^- agy: done$" "$F" && grep -q "^## agy$" "$F" && grep -q "^AGY finding$" "$F" && pass "agy ran too, in plan mode on its pinned model, and has its own section" || fail "agy section missing"
+grep -q "^- agy: done$" "$F" && grep -q "^## agy$" "$F" && grep -q "^AGY finding$" "$F" && pass "agy ran too, in accept-edits mode on its pinned model, and has its own section" || fail "agy section missing"
 sed -n '/^## codex$/,/^## agy$/p' "$F" | grep -q has-agy-lines && fail "agy-only prompt lines reached codex" || pass "the agy-only prompt lines go to agy alone"
 sed -n '/^## agy$/,$p' "$F" | grep -q has-agy-lines && pass "agy's prompt carries its command-shape lines" || fail "agy prompt lacks the command-shape lines"
 grep -q '^- bullet inside finding$' "$F" && ! grep -q "bullet inside finding" "$T/all-ok.log" && pass "the full finding is saved and the printed summary shows status only" || fail "finding bullet missing or leaked into the printed summary"
@@ -238,19 +248,30 @@ F="$R/rel-out/findings.md"
 grep -q "^- codex: done$" "$F" && grep -q "^- agy: done$" "$F" && pass "a relative --out gives both statuses" || fail "relative --out lost a status"
 rm -rf "$R/rel-out"
 
-# A second run on the same --out must not remove the first run's worktrees.
-FAKE_CODEX=hang CODEX_CHILD_PID_FILE="$T/overlap-child" ATTACK_LIMIT=30 "$SCRIPT" --only codex --base HEAD~1 --out "$T/out-overlap" > /dev/null 2>&1 &
+# A second run on the same --out must change nothing of the first run's: not its worktree, not its answer.
+FAKE_SLEEP=5 "$SCRIPT" --only agy --base HEAD~1 --out "$T/out-overlap" > /dev/null 2>&1 &
 first=$!
 for attempt in 1 2 3 4 5 6 7 8; do
-  [ -s "$T/overlap-child" ] && break
+  [ -s "$T/out-overlap/agy-ping.md" ] && break
   sleep 1
 done
-"$SCRIPT" --only codex --base HEAD~1 --out "$T/out-overlap" > /dev/null 2>&1
-[ -d "$T/out-overlap/wt-codex" ] && [ -n "$(git -C "$R" worktree list | sed 1d)" ] && pass "an overlapping run leaves the first run's worktree alone" || fail "an overlapping run removed the first run's worktree"
-kill "$first"
-wait "$first" 2>/dev/null
-sleep 1
-child_exited "$T/overlap-child" || fail "overlap test left a reviewer running"
+"$SCRIPT" --only agy --base HEAD~1 --out "$T/out-overlap" > /dev/null 2>&1; second=$?
+[ "$second" = 2 ] && [ -d "$T/out-overlap/wt-agy" ] && pass "an overlapping run is refused (exit 2) and leaves the first run's worktree alone" || fail "overlapping run not refused cleanly (exit $second)"
+wait "$first"
+grep -q "^- agy: done$" "$T/out-overlap/findings.md" && grep -q "AGY finding" "$T/out-overlap/findings.md" && pass "the first run still finishes with its answer" || fail "an overlapping run broke the first run"
+
+# ATTACK DONE must close the answer; the ping must be exactly pong.
+run partial FAKE_AGY=partial FAKE_CODEX=partial
+F="$T/out-partial/findings.md"
+grep -q "^- agy: failed (no ATTACK DONE" "$F" && grep -q "^- codex: failed (no ATTACK DONE" "$F" && pass "ATTACK DONE before more text does not close the answer" || fail "a mid-answer ATTACK DONE passed"
+run chatty FAKE_AGY=chatty FAKE_CODEX=chatty
+F="$T/out-chatty/findings.md"
+grep -q "^- agy: skipped (ping failed" "$F" && grep -q "^- codex: skipped (ping failed" "$F" && [ ! -e "$T/out-chatty/agy.md" ] && [ ! -e "$T/out-chatty/codex.md" ] && pass "a ping that only mentions pong skips the attacker" || fail "a chatty ping passed"
+
+# A status that cannot be read shows as failed, never as a blank.
+mkdir -p "$T/out-nostatus/agy.status"
+"$SCRIPT" --base HEAD~1 --out "$T/out-nostatus" > /dev/null 2>&1
+grep -q "^- agy: failed (no status)$" "$T/out-nostatus/findings.md" && grep -q "^- codex: done$" "$T/out-nostatus/findings.md" && pass "an unreadable status shows as failed (no status)" || fail "blank status line"
 
 echo c >> f.txt
 run dirty

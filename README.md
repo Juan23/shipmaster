@@ -14,7 +14,7 @@ python3 ~/.claude/skills/worker-routing/perf.py route --type coding --complexity
 python3 ~/.claude/skills/worker-routing/perf.py stats
 ```
 
-Claude builds every task: routing climbs `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh`. Codex (Sol) and agy are kept for the attack round and short second opinions (worker-routing, Second opinions), because their plans are small. `perf.py attack` records each attacker's findings per round, and `stats` shows which finds more. PR reviews use `merge-reviewer`. See [worker-routing](skills/worker-routing/SKILL.md) for the full rules.
+Claude builds every task: routing climbs `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh`. Codex (Sol) and agy are kept for the attack round and short second opinions, because their plans are small. `perf.py attack` records each attacker's findings per round, and `stats` shows which finds more. PR reviews use `merge-reviewer`. See [worker-routing](skills/worker-routing/SKILL.md) for the full rules.
 
 The log has one JSON line per worker, per rework and per attacker round, and is shared by every project on the machine: `~/.claude/skills/worker-routing/agent-performance-log.jsonl`. It never goes in this repo, and `.gitignore` blocks it if it ends up here.
 

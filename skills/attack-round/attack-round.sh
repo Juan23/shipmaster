@@ -30,6 +30,10 @@ BASE_SHA="$(git -C "$REPO" rev-parse --verify -q "$BASE^{commit}")" || { echo "u
 OUT="${OUT:-${TMPDIR:-/tmp}/attack-round-${SHA:0:8}}"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
+# An overlapping run on the same --out must not touch the first run's files.
+for who in $ATTACKERS; do
+  [ ! -e "$OUT/wt-$who" ] || { echo "a round is already running in $OUT (remove $OUT/wt-$who if it is left over)" >&2; exit 2; }
+done
 # A reused folder must not show an earlier run's outputs under this run's status lines.
 for who in codex agy; do
   rm -f "$OUT/$who.md" "$OUT/$who.err" "$OUT/$who.status" "$OUT/$who-ping.md" "$OUT/$who-ping.err"
@@ -67,29 +71,30 @@ prompt_for() { # prompt_for <attacker>
 }
 
 ask() { # ask <attacker> <seconds> <ping|review> <prompt> <answer file> <error file>
-  local who="$1" secs="$2" kind="$3" prompt="$4" answer="$5" err="$6" here="$PWD" rc
+  local who="$1" secs="$2" kind="$3" prompt="$4" answer="$5" err="$6"
   cd "$OUT/wt-$who" || return 1
   case "$who" in
     codex) limited "$secs" "$CODEX_BIN" exec -m gpt-6.2-sol -c model_reasoning_effort=medium --sandbox read-only \
       --skip-git-repo-check --ephemeral -o "$answer" "$prompt" > /dev/null 2> "$err";;
     agy) local tail=(--print-timeout 0 --output-format text)
       [ "$kind" = ping ] && tail=(--print-timeout 60s)
-      limited "$secs" "$AGY_BIN" -p "$prompt" --model "$AGY_MODEL" --mode plan "${tail[@]}" > "$answer" 2> "$err";;
+      limited "$secs" "$AGY_BIN" -p "$prompt" --model "$AGY_MODEL" --mode accept-edits "${tail[@]}" > "$answer" 2> "$err";;
   esac
-  rc=$?
-  cd "$here" || return 1 # no subshell: stop_round signals each attacker's wrapper, which must be its direct child
-  return $rc
+}
+
+last_line() { # the last non-empty line, trimmed
+  grep -v '^[[:space:]]*$' "$1" 2>/dev/null | tail -n 1 | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
 }
 
 attack_one() { # attack_one <attacker>: runs in a subshell and leaves its status in $OUT/<attacker>.status
   local who="$1" ping code status
   ask "$who" "$PING_LIMIT" ping "Reply with just: pong" "$OUT/$who-ping.md" "$OUT/$who-ping.err"; ping=$?
   [ "$ping" = "$TIMED_OUT" ] && echo "no answer within ${PING_LIMIT}s" >> "$OUT/$who-ping.err"
-  if [ "$ping" = 0 ] && grep -q pong "$OUT/$who-ping.md" 2>/dev/null; then
+  if [ "$ping" = 0 ] && [ "$(last_line "$OUT/$who-ping.md")" = pong ]; then
     ask "$who" "$LIMIT" review "$(prompt_for "$who")" "$OUT/$who.md" "$OUT/$who.err"; code=$?
     if [ "$code" = "$TIMED_OUT" ]; then status=timeout
     elif [ "$code" = 0 ] && [ -s "$OUT/$who.md" ]; then
-      if grep -q "ATTACK DONE" "$OUT/$who.md"; then status=done; else status="failed (no ATTACK DONE, see $who.md)"; fi
+      if [ "$(last_line "$OUT/$who.md")" = "ATTACK DONE" ]; then status=done; else status="failed (no ATTACK DONE, see $who.md)"; fi
     else rm -f "$OUT/$who.md"; status="failed (exit $code, see $who.err)"; fi
   else
     status="skipped (ping failed, see $who-ping.err)"
@@ -111,7 +116,10 @@ wait
 {
   echo "# Attack round on ${SHA:0:8} (base $BASE)"
   echo
-  for who in $ATTACKERS; do echo "- $who: $(cat "$OUT/$who.status")"; done
+  for who in $ATTACKERS; do
+    status="$(cat "$OUT/$who.status" 2>/dev/null)"
+    echo "- $who: ${status:-failed (no status)}"
+  done
   for who in $ATTACKERS; do
     [ -s "$OUT/$who.md" ] && { echo; echo "## $who"; echo; cat "$OUT/$who.md"; }
   done
