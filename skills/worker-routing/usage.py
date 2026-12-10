@@ -46,12 +46,17 @@ def sol():
 
 
 def agy_tightest(out):
-    """The Gemini window (five-hour or weekly) with the least left, as (percent left, "reset (window)")."""
-    windows = [(int(m[2]), f"{m[3]} ({'5-hour' if m[1] == 'Five Hour' else 'weekly'})")
-               for m in re.finditer(r"Gemini Models\s+(Five Hour|Weekly) Limit Remaining\s+(\d+)%\s+(\S+)", out)]
-    if not windows:
-        raise RuntimeError("agy /quota has no Gemini limit line")
-    return min(windows)
+    """The Gemini window (five-hour or weekly) with the least left, as (percent left, "reset (window)").
+    Both lines must be readable: a missing or unreadable one must not pass as ok."""
+    seen = {}
+    for m in re.finditer(r"Gemini Models\s+(Five Hour|Weekly) Limit Remaining[ \t]+(\S+)[ \t]*(\S*)", out):
+        pct = re.fullmatch(r"(\d+)%", m[2])
+        if not pct:
+            raise RuntimeError(f"agy /quota {m[1]} line is unreadable: {m[2]!r}")
+        seen[m[1]] = (int(pct[1]), f"{m[3]} ({'5-hour' if m[1] == 'Five Hour' else 'weekly'})")
+    if len(seen) < 2:
+        raise RuntimeError("agy /quota needs both the Gemini five-hour and weekly lines")
+    return min(seen.values())
 
 
 def agy():
@@ -71,7 +76,14 @@ if __name__ == "__main__":
                  "Gemini Models Five Hour Limit Remaining 88% 2026-12-10T16:12:40Z\n")
         assert agy_tightest(quota) == (46, "2026-12-13T02:39:29Z (weekly)")
         assert agy_tightest(quota.replace("46%", "99%"))[1].endswith("(5-hour)")
-        assert agy_tightest(quota.split("\n")[1]) == (88, "2026-12-10T16:12:40Z (5-hour)")
+        for broken in (quota.split("\n")[1],  # weekly line missing
+                       quota.replace("46%", "unavailable"),  # weekly line unreadable
+                       quota.replace("88%", "unavailable"), ""):
+            try:
+                agy_tightest(broken)
+            except RuntimeError:
+                continue
+            raise AssertionError(f"read as ok: {broken!r}")
         sys.exit(print("ok"))
     for name, read, floor in (("sol", sol, True), ("agy", agy, False)):
         try:

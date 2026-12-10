@@ -260,6 +260,41 @@ done
 wait "$first"
 grep -q "^- agy: done$" "$T/out-overlap/findings.md" && grep -q "AGY finding" "$T/out-overlap/findings.md" && pass "the first run still finishes with its answer" || fail "an overlapping run broke the first run"
 
+# --only codex and --only agy share findings.md and the output folder: either one blocks the other.
+FAKE_SLEEP=5 "$SCRIPT" --only codex --base HEAD~1 --out "$T/out-mixed" > /dev/null 2>&1 &
+first=$!
+for attempt in 1 2 3 4 5 6 7 8; do
+  [ -s "$T/out-mixed/codex-ping.md" ] && break
+  sleep 1
+done
+"$SCRIPT" --only agy --base HEAD~1 --out "$T/out-mixed" > /dev/null 2>&1; second=$?
+[ "$second" = 2 ] && [ -s "$T/out-mixed/codex-ping.md" ] && pass "--only agy is refused while --only codex runs in the same folder" || fail "mixed --only overlap not refused (exit $second) or it deleted the first run's files"
+wait "$first"
+grep -q "^- codex: done$" "$T/out-mixed/findings.md" && ! grep -q "agy" "$T/out-mixed/findings.md" && pass "the first run's findings are untouched" || fail "mixed overlap changed the first run's findings"
+
+# An --out that is a regular file is refused before anything is created or removed.
+echo keep > "$T/out-file"
+"$SCRIPT" --base HEAD~1 --out "$T/out-file" > "$T/out-file.log" 2>&1; code=$?
+[ "$code" = 2 ] && grep -q "cannot use --out" "$T/out-file.log" && [ "$(cat "$T/out-file")" = keep ] && [ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "an --out that is a file is refused (exit 2)" || fail "file as --out not refused cleanly (exit $code)"
+
+# TERM while git is still adding a worktree: that worktree must go too.
+mkdir -p "$T/gitbin"
+cat > "$T/gitbin/git" <<EOF4
+#!/bin/bash
+"$(command -v git)" "\$@"; rc=\$?
+case "\$*" in *"worktree add"*) sleep 4;; esac
+exit \$rc
+EOF4
+chmod +x "$T/gitbin/git"
+PATH="$T/gitbin:$PATH" "$SCRIPT" --only codex --base HEAD~1 --out "$T/out-setup" > /dev/null 2>&1 &
+setup=$!
+sleep 2
+kill -TERM "$setup"
+wait "$setup" 2>/dev/null
+sleep 1
+[ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "TERM during setup removes the worktree git had just added" || fail "TERM during setup left a worktree behind"
+git -C "$R" worktree prune
+
 # ATTACK DONE must close the answer; the ping must be exactly pong.
 run partial FAKE_AGY=partial FAKE_CODEX=partial
 F="$T/out-partial/findings.md"

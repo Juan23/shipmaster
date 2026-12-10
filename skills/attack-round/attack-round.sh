@@ -28,11 +28,10 @@ SHA="$(git -C "$REPO" rev-parse HEAD)"
 # The commit, not the name: a name such as @{upstream} means nothing in the detached review worktree.
 BASE_SHA="$(git -C "$REPO" rev-parse --verify -q "$BASE^{commit}")" || { echo "unknown base: $BASE" >&2; exit 2; }
 OUT="${OUT:-${TMPDIR:-/tmp}/attack-round-${SHA:0:8}}"
-mkdir -p "$OUT"
-OUT="$(cd "$OUT" && pwd)"
-# An overlapping run on the same --out must not touch the first run's files.
-for who in $ATTACKERS; do
-  [ ! -e "$OUT/wt-$who" ] || { echo "a round is already running in $OUT (remove $OUT/wt-$who if it is left over)" >&2; exit 2; }
+mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd)" || { echo "cannot use --out $OUT as a folder" >&2; exit 2; }
+# A round already running in this folder, whichever attackers it runs, must keep its files and its findings.md.
+for who in codex agy; do
+  [ ! -e "$OUT/wt-$who" ] || { echo "a round is already running in $OUT; if it is left over, run: git worktree remove --force $OUT/wt-$who (or git worktree prune)" >&2; exit 2; }
 done
 # A reused folder must not show an earlier run's outputs under this run's status lines.
 for who in codex agy; do
@@ -45,8 +44,8 @@ ADDED=""
 cleanup() { for who in $ADDED; do git -C "$REPO" worktree remove --force "$OUT/wt-$who" 2>/dev/null; done; }
 trap cleanup EXIT
 for who in $ATTACKERS; do
-  git -C "$REPO" worktree add -q --detach "$OUT/wt-$who" "$SHA" || exit 2
-  ADDED="$ADDED $who"
+  ADDED="$ADDED $who" # before the add: a signal in the middle of it must still find the worktree
+  git -C "$REPO" worktree add -q --detach "$OUT/wt-$who" "$SHA" || { ADDED="${ADDED% $who}"; exit 2; }
 done
 
 # Run each command in its own process group so its children also stop at the limit.
