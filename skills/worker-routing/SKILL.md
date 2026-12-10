@@ -12,7 +12,7 @@ Tool: `python3 ~/.claude/skills/worker-routing/perf.py` — `route` before a dis
 The Codex (Sol) and agy plans are small. Building uses many tokens (sol-medium averaged 2616k tokens a run; sonnet-high 90k, opus-medium 100k). So:
 
 - Claude builds every worker task. Every dispatch is routed here, on the Claude ladder.
-- Codex (Sol) and agy are kept for low-token checks by a different model: both attack every code pull request at the same time, whatever the builder (see the attack-round skill). They also give short second opinions on Claude's plans or diagnoses.
+- Codex (Sol) and agy are kept for low-token checks by a different model: both attack every code pull request at the same time, whatever the builder (see the attack-round skill). They also give short second opinions on Claude's plans or diagnoses (Second opinions).
 - The `merge-reviewer` stays the final gate (rule 4).
 - The log tracks which attacker finds more (Recording, `attack` rows).
 
@@ -24,6 +24,15 @@ Every worker task, whatever its type, routes on the Claude ladder: `sonnet-high`
 - When every tier on a worker task's ladder has been tried, `route` prints `none`. Tell the owner.
 - Reviews keep one rule: `--after` advances to the next tier and stops at `opus-xhigh`. PR reviews use the merge-reviewer agent, not a tier (rule 4).
 - `route --after` accepts retired tiers and ignores them, so old commands work: `hydrogen-high`, `neon-medium`, `sol-medium`, `sol-high` and the older ones. `opus-low` counts as `sonnet-high`. Old rows stay in `stats`.
+
+## Second opinions
+
+For a short check of a Claude plan or diagnosis by another model. Run `python3 ~/.claude/skills/worker-routing/usage.py` first: ask Sol only on `ok`, agy unless `skip`. Both run read-only from the repo checkout:
+
+```bash
+codex exec -m gpt-6.2-sol -c model_reasoning_effort=medium --sandbox read-only --skip-git-repo-check --ephemeral -o <answer file> "<question>"
+agy -p "<question, then the lines of skills/attack-round/prompts/agy.md>" --model gemini-4-hydrogen-high --mode plan --print-timeout 0 --output-format text > <answer file>
+```
 
 ## Dispatch
 
@@ -57,7 +66,7 @@ Every routed worker task gets three shadows: the same brief, run at the same tim
 | Kimi K3.1 Pro | `opencode-go/kimi-k3.1-pro#high` | `kimi` |
 | GLM 5.4 | `opencode-go/glm-5.4#high` | `glm` |
 
-- Skip the shadows for merges, device runs and harness fixes (they write to shared `.git`, devices or caches), for cheap fan-outs, and for PR reviews (the review gate reads only `merge-reviewer`).
+- Skip the shadows for merges, device runs and harness fixes (they write to shared `.git`, devices or caches) and for PR reviews (the review gate reads only `merge-reviewer`).
 - Ping each first: `opencode run -m '<-m>' --format json "Run the shell command echo pong and reply with just its output" < /dev/null` must end with a text part `pong`. A failed ping or a rate-limit error skips that shadow; record nothing.
 - Start each with the routed worker, in its own worktree, in the background, from inside that worktree (`opencode run` has no folder flag): `cd <worktree> && run-external.sh <log> 0 opencode run -m '<-m>' --format json "<task>"`. Use the routed worker's brief word for word, with "Do not commit."
 - Time cap: 1.2 × the routed worker's wall-clock time, all counted from the shared start. When the routed worker ends, stop each shadow still running at that mark (kill its `run-external.sh`) and record it `fail` with a note that it hit the cap.

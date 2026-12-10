@@ -25,7 +25,7 @@ PY
 }
 
 mkdir -p "$T/bin"
-# Fake codex: FAKE_CODEX = ok | quota | down | hang | fail.
+# Fake codex: FAKE_CODEX = ok | quota | down | hang | fail | no-end (no final ATTACK DONE line).
 cat > "$T/bin/codex" <<'EOF2'
 #!/bin/bash
 out=""; sandbox=""; prompt=""
@@ -54,12 +54,13 @@ esac
 sleep "${FAKE_SLEEP:-0}"
 printf 'CODEX finding (%s)\n- bullet inside finding\n' "$(printf '%s\n' "$prompt" | grep -o 'commit in [^ ]*\.\.HEAD' | head -n 1)" > "$out"
 [[ "$prompt" == *"Do not start other agents"* ]] && echo "has-agy-lines" >> "$out"
+[ "$behavior" = no-end ] || echo "ATTACK DONE" >> "$out"
 exit 0
 EOF2
 chmod +x "$T/bin/codex"
 export CODEX_BIN="$T/bin/codex"
 
-# Fake agy: FAKE_AGY = ok | quota | down | hang | fail. Exits 2 unless called in plan mode on the pinned model.
+# Fake agy: FAKE_AGY = ok | quota | down | hang | fail | no-end. Exits 2 unless called in plan mode on the pinned model.
 cat > "$T/bin/agy" <<'EOF3'
 #!/bin/bash
 prompt="" mode="" model="" timeout="" format=""
@@ -87,6 +88,7 @@ esac
 sleep "${FAKE_SLEEP:-0}"
 echo "AGY finding"
 [[ "$prompt" == *"Do not start other agents"* ]] && echo "has-agy-lines"
+[ "$behavior" = no-end ] || echo "ATTACK DONE"
 exit 0
 EOF3
 chmod +x "$T/bin/agy"
@@ -145,10 +147,11 @@ sleep 1
 child_exited "$T/stopped-child" && pass "stopping the round stops its reviewer" || fail "a stopped round left a reviewer running"
 [ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "a stopped round removes its worktree" || fail "a stopped round left a worktree"
 
-# TERM or HUP to the script alone (not its process group) must still stop both attackers.
-for sig in TERM HUP; do
+# TERM, HUP or INT to the script alone (not its process group) must still stop both attackers.
+for sig in TERM HUP INT; do
   rm -f "$T/solo-codex-child" "$T/solo-agy-child"
-  env FAKE_CODEX=hang FAKE_AGY=hang CODEX_CHILD_PID_FILE="$T/solo-codex-child" AGY_CHILD_PID_FILE="$T/solo-agy-child" ATTACK_LIMIT=30 "$SCRIPT" --base HEAD~1 --out "$T/out-solo-$sig" > /dev/null 2>&1 &
+  # A background job starts with SIGINT ignored, which a script cannot trap: restore it as a terminal's foreground job has it.
+  perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' env FAKE_CODEX=hang FAKE_AGY=hang CODEX_CHILD_PID_FILE="$T/solo-codex-child" AGY_CHILD_PID_FILE="$T/solo-agy-child" ATTACK_LIMIT=30 "$SCRIPT" --base HEAD~1 --out "$T/out-solo-$sig" > /dev/null 2>&1 &
   solo=$!
   for attempt in 1 2 3 4 5 6 7 8; do
     [ -s "$T/solo-codex-child" ] && [ -s "$T/solo-agy-child" ] && break
@@ -223,6 +226,31 @@ grep -q "^- agy: done$" "$F" && ! grep -q "codex" "$F" && [ ! -e "$T/out-only-ag
 F="$T/out-only-codex/findings.md"
 grep -q "^- codex: done$" "$F" && ! grep -q "agy" "$F" && [ ! -e "$T/out-only-codex/agy-ping.err" ] && pass "--only codex runs codex alone" || fail "--only codex ran agy or lost codex"
 "$SCRIPT" --base HEAD~1 --out "$T/out-bad-only" --only gemini > /dev/null 2>&1; [ "$?" = 2 ] && pass "an unknown --only value is refused (exit 2)" || fail "bad --only accepted"
+
+# A final line of ATTACK DONE proves the answer is whole.
+run no-end FAKE_AGY=no-end FAKE_CODEX=no-end
+F="$T/out-no-end/findings.md"
+grep -q "^- agy: failed (no ATTACK DONE, see agy.md)$" "$F" && grep -q "^- codex: failed (no ATTACK DONE, see codex.md)$" "$F" && grep -q "^AGY finding$" "$F" && pass "an answer without ATTACK DONE is failed, and its text is kept" || fail "unfinished answer marked done or dropped"
+
+# A relative --out must work: each attacker changes directory into its worktree.
+(cd "$R" && "$SCRIPT" --base HEAD~1 --out rel-out > /dev/null 2>&1)
+F="$R/rel-out/findings.md"
+grep -q "^- codex: done$" "$F" && grep -q "^- agy: done$" "$F" && pass "a relative --out gives both statuses" || fail "relative --out lost a status"
+rm -rf "$R/rel-out"
+
+# A second run on the same --out must not remove the first run's worktrees.
+FAKE_CODEX=hang CODEX_CHILD_PID_FILE="$T/overlap-child" ATTACK_LIMIT=30 "$SCRIPT" --only codex --base HEAD~1 --out "$T/out-overlap" > /dev/null 2>&1 &
+first=$!
+for attempt in 1 2 3 4 5 6 7 8; do
+  [ -s "$T/overlap-child" ] && break
+  sleep 1
+done
+"$SCRIPT" --only codex --base HEAD~1 --out "$T/out-overlap" > /dev/null 2>&1
+[ -d "$T/out-overlap/wt-codex" ] && [ -n "$(git -C "$R" worktree list | sed 1d)" ] && pass "an overlapping run leaves the first run's worktree alone" || fail "an overlapping run removed the first run's worktree"
+kill "$first"
+wait "$first" 2>/dev/null
+sleep 1
+child_exited "$T/overlap-child" || fail "overlap test left a reviewer running"
 
 echo c >> f.txt
 run dirty

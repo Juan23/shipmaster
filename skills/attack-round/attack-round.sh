@@ -29,16 +29,20 @@ SHA="$(git -C "$REPO" rev-parse HEAD)"
 BASE_SHA="$(git -C "$REPO" rev-parse --verify -q "$BASE^{commit}")" || { echo "unknown base: $BASE" >&2; exit 2; }
 OUT="${OUT:-${TMPDIR:-/tmp}/attack-round-${SHA:0:8}}"
 mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
 # A reused folder must not show an earlier run's outputs under this run's status lines.
 for who in codex agy; do
   rm -f "$OUT/$who.md" "$OUT/$who.err" "$OUT/$who.status" "$OUT/$who-ping.md" "$OUT/$who-ping.err"
 done
 
 # Each attacker gets its own detached worktree: it pins the review to this commit, and neither sees the other's files.
-cleanup() { for who in codex agy; do git -C "$REPO" worktree remove --force "$OUT/wt-$who" 2>/dev/null; done; }
+# Cleanup removes only the worktrees this run added: an overlapping run on the same --out owns the others.
+ADDED=""
+cleanup() { for who in $ADDED; do git -C "$REPO" worktree remove --force "$OUT/wt-$who" 2>/dev/null; done; }
 trap cleanup EXIT
 for who in $ATTACKERS; do
   git -C "$REPO" worktree add -q --detach "$OUT/wt-$who" "$SHA" || exit 2
+  ADDED="$ADDED $who"
 done
 
 # Run each command in its own process group so its children also stop at the limit.
@@ -63,7 +67,7 @@ prompt_for() { # prompt_for <attacker>
 }
 
 ask() { # ask <attacker> <seconds> <ping|review> <prompt> <answer file> <error file>
-  local who="$1" secs="$2" kind="$3" prompt="$4" answer="$5" err="$6"
+  local who="$1" secs="$2" kind="$3" prompt="$4" answer="$5" err="$6" here="$PWD" rc
   cd "$OUT/wt-$who" || return 1
   case "$who" in
     codex) limited "$secs" "$CODEX_BIN" exec -m gpt-6.2-sol -c model_reasoning_effort=medium --sandbox read-only \
@@ -72,6 +76,9 @@ ask() { # ask <attacker> <seconds> <ping|review> <prompt> <answer file> <error f
       [ "$kind" = ping ] && tail=(--print-timeout 60s)
       limited "$secs" "$AGY_BIN" -p "$prompt" --model "$AGY_MODEL" --mode plan "${tail[@]}" > "$answer" 2> "$err";;
   esac
+  rc=$?
+  cd "$here" || return 1 # no subshell: stop_round signals each attacker's wrapper, which must be its direct child
+  return $rc
 }
 
 attack_one() { # attack_one <attacker>: runs in a subshell and leaves its status in $OUT/<attacker>.status
@@ -81,7 +88,8 @@ attack_one() { # attack_one <attacker>: runs in a subshell and leaves its status
   if [ "$ping" = 0 ] && grep -q pong "$OUT/$who-ping.md" 2>/dev/null; then
     ask "$who" "$LIMIT" review "$(prompt_for "$who")" "$OUT/$who.md" "$OUT/$who.err"; code=$?
     if [ "$code" = "$TIMED_OUT" ]; then status=timeout
-    elif [ "$code" = 0 ] && [ -s "$OUT/$who.md" ]; then status=done
+    elif [ "$code" = 0 ] && [ -s "$OUT/$who.md" ]; then
+      if grep -q "ATTACK DONE" "$OUT/$who.md"; then status=done; else status="failed (no ATTACK DONE, see $who.md)"; fi
     else rm -f "$OUT/$who.md"; status="failed (exit $code, see $who.err)"; fi
   else
     status="skipped (ping failed, see $who-ping.err)"
@@ -92,7 +100,7 @@ attack_one() { # attack_one <attacker>: runs in a subshell and leaves its status
 # A stopped round must not leave an attacker running: stop each attacker's wrapper, which kills its process group.
 PIDS=""
 stop_round() { for p in $PIDS; do pkill -TERM -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; exit 143; }
-trap stop_round TERM HUP
+trap stop_round TERM HUP INT
 
 for who in $ATTACKERS; do
   attack_one "$who" &

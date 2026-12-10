@@ -22,7 +22,7 @@ Before the round, run `python3 ~/.claude/skills/worker-routing/usage.py`. It rea
 - Sol uses the Codex window (5-hour or weekly) with less left. `ok` is 25% or more. `small` is 20–24%: an attack round is not a small task, so treat it as `skip`. `skip` is under 20%, or unreadable: Sol is out. The 20% floor is soft: a round that ends at 15% is fine.
 - agy has no floor: it says `ok` until its window is empty.
 - Sol `skip` or `small`: run with `--only agy`. agy `skip`: run with `--only codex`.
-- Both out, or both end `skipped` or `failed`: a fresh Claude agent attacks (see Run: Claude). It is not the merge-reviewer.
+- No attacker that ran ended `done` (this includes a single `--only` run): a fresh Claude agent attacks (see Run: Claude). It is not the merge-reviewer.
 
 ## Run: Codex and agy
 
@@ -39,7 +39,7 @@ Run this in the background from the branch's checkout. Allow up to two minutes f
 - Each attacker is pinged first: `codex exec ... "Reply with just: pong"` or `agy -p "Reply with just: pong" --model gemini-4-hydrogen-high --mode plan --print-timeout 60s` must print `pong`. A failed ping skips that attacker.
 - Each review gets 20 minutes by default (`ATTACK_LIMIT` in seconds), each ping two (`PING_LIMIT`). At the limit, the attacker and its child processes are stopped. The wall time is the slower attacker, not the sum.
 - The `--out` folder contains `findings.md`: one status line per attacker that ran (`done`, `timeout`, `failed` or `skipped`), then a `## codex` and a `## agy` section with the answers.
-- `skipped` or `failed`: see the quota rules above. `timeout`: tell the owner one line (the status line and its `*.err` file in the `--out` folder) and carry on with the merge-reviewer round.
+- `done` needs the answer's final `ATTACK DONE` line; an answer without it is `failed`, and its text stays in `<attacker>.md`. `skipped` or `failed`: see the quota rules above. `timeout`: tell the owner one line (the status line and its `*.err` file in the `--out` folder) and carry on with the merge-reviewer round.
 - agy runs only commands on `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`, and one refusal ends its run with no output. Its prompt (`prompts/agy.md`) bans the command shapes its safety check refuses: `find -exec`, the words pkill, killall and kill, commands in parentheses, inline scripts. Keep those lines when you change the prompt. A repo script called by its path is refused: tell agy to run `bash <script>` or `node <script>`.
 
 ## Run: Claude
