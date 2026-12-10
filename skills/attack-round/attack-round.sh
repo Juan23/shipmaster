@@ -1,23 +1,26 @@
 #!/bin/bash
-# Attack round: a read-only Codex (Sol) reviewer on the committed branch of an agy build,
+# Attack round: Codex (Sol) and agy (Hydrogen) review the committed branch at the same time, read-only,
 # alongside the Claude merge-reviewer. Finishes within the ping limit plus the time limit, with whatever arrived.
-# Usage: attack-round.sh --base <ref> [--out <dir>]
+# Usage: attack-round.sh --base <ref> [--out <dir>] [--only codex|agy]
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CODEX_BIN="${CODEX_BIN:-codex}"
+AGY_BIN="${AGY_BIN:-agy}"
+AGY_MODEL=gemini-4-hydrogen-high
 LIMIT="${ATTACK_LIMIT:-1200}"
 PING_LIMIT="${PING_LIMIT:-120}"
 TIMED_OUT=142 # exit status of a process killed by the perl alarm (128 + SIGALRM)
 
-BASE="" OUT=""
+BASE="" OUT="" ATTACKERS="codex agy"
 while [ $# -gt 0 ]; do
   case "$1" in
     --base) BASE="$2"; shift 2;;
     --out) OUT="$2"; shift 2;;
+    --only) case "$2" in codex|agy) ATTACKERS="$2";; *) echo "--only takes codex or agy" >&2; exit 2;; esac; shift 2;;
     *) echo "unknown option: $1" >&2; exit 2;;
   esac
 done
-[ -n "$BASE" ] || { echo "usage: attack-round.sh --base <ref> [--out dir]" >&2; exit 2; }
+[ -n "$BASE" ] || { echo "usage: attack-round.sh --base <ref> [--out dir] [--only codex|agy]" >&2; exit 2; }
 
 REPO="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not in a git repository" >&2; exit 2; }
 git -C "$REPO" diff --quiet HEAD || { echo "commit your changes first: the round reviews a commit" >&2; exit 2; }
@@ -27,13 +30,16 @@ BASE_SHA="$(git -C "$REPO" rev-parse --verify -q "$BASE^{commit}")" || { echo "u
 OUT="${OUT:-${TMPDIR:-/tmp}/attack-round-${SHA:0:8}}"
 mkdir -p "$OUT"
 # A reused folder must not show an earlier run's outputs under this run's status lines.
-rm -f "$OUT"/codex.md "$OUT"/ping.md "$OUT"/codex-ping.err "$OUT"/codex.err
-WT="$OUT/wt"
+for who in codex agy; do
+  rm -f "$OUT/$who.md" "$OUT/$who.err" "$OUT/$who.status" "$OUT/$who-ping.md" "$OUT/$who-ping.err"
+done
 
-# The read-only sandbox already blocks writes; the detached worktree pins the review to this commit.
-git -C "$REPO" worktree add -q --detach "$WT" "$SHA" || exit 2
-cleanup() { git -C "$REPO" worktree remove --force "$WT" 2>/dev/null; }
+# Each attacker gets its own detached worktree: it pins the review to this commit, and neither sees the other's files.
+cleanup() { for who in codex agy; do git -C "$REPO" worktree remove --force "$OUT/wt-$who" 2>/dev/null; done; }
 trap cleanup EXIT
+for who in $ATTACKERS; do
+  git -C "$REPO" worktree add -q --detach "$OUT/wt-$who" "$SHA" || exit 2
+done
 
 # Run each command in its own process group so its children also stop at the limit.
 limited() {
@@ -50,32 +56,57 @@ limited() {
   ' "$secs" "$@" < /dev/null
 }
 
-common_prompt() {
+prompt_for() { # prompt_for <attacker>
   local text; text="$(cat "$HERE/prompts/common.md")"
   printf '%s\n' "${text//\{\{BASE\}\}/$BASE_SHA}"
+  [ "$1" = agy ] && cat "$HERE/prompts/agy.md"
 }
 
-codex_run() { # codex_run <seconds> <prompt> <answer file> <error file>
-  (cd "$WT" && limited "$1" "$CODEX_BIN" exec -m gpt-6.2-sol -c model_reasoning_effort=medium --sandbox read-only \
-    --skip-git-repo-check --ephemeral -o "$3" "$2" > /dev/null 2> "$4")
+ask() { # ask <attacker> <seconds> <ping|review> <prompt> <answer file> <error file>
+  local who="$1" secs="$2" kind="$3" prompt="$4" answer="$5" err="$6"
+  cd "$OUT/wt-$who" || return 1
+  case "$who" in
+    codex) limited "$secs" "$CODEX_BIN" exec -m gpt-6.2-sol -c model_reasoning_effort=medium --sandbox read-only \
+      --skip-git-repo-check --ephemeral -o "$answer" "$prompt" > /dev/null 2> "$err";;
+    agy) local tail=(--print-timeout 0 --output-format text)
+      [ "$kind" = ping ] && tail=(--print-timeout 60s)
+      limited "$secs" "$AGY_BIN" -p "$prompt" --model "$AGY_MODEL" --mode plan "${tail[@]}" > "$answer" 2> "$err";;
+  esac
 }
 
-codex_run "$PING_LIMIT" "Reply with just: pong" "$OUT/ping.md" "$OUT/codex-ping.err"; ping=$?
-[ "$ping" = "$TIMED_OUT" ] && echo "no answer within ${PING_LIMIT}s" >> "$OUT/codex-ping.err"
-if [ "$ping" = 0 ] && grep -q pong "$OUT/ping.md" 2>/dev/null; then
-  codex_run "$LIMIT" "$(common_prompt)" "$OUT/codex.md" "$OUT/codex.err"; code=$?
-  if [ "$code" = "$TIMED_OUT" ]; then status=timeout
-  elif [ "$code" = 0 ] && [ -s "$OUT/codex.md" ]; then status=done
-  else rm -f "$OUT/codex.md"; status="failed (exit $code, see codex.err)"; fi
-else
-  status="skipped (ping failed, see codex-ping.err)"
-fi
+attack_one() { # attack_one <attacker>: runs in a subshell and leaves its status in $OUT/<attacker>.status
+  local who="$1" ping code status
+  ask "$who" "$PING_LIMIT" ping "Reply with just: pong" "$OUT/$who-ping.md" "$OUT/$who-ping.err"; ping=$?
+  [ "$ping" = "$TIMED_OUT" ] && echo "no answer within ${PING_LIMIT}s" >> "$OUT/$who-ping.err"
+  if [ "$ping" = 0 ] && grep -q pong "$OUT/$who-ping.md" 2>/dev/null; then
+    ask "$who" "$LIMIT" review "$(prompt_for "$who")" "$OUT/$who.md" "$OUT/$who.err"; code=$?
+    if [ "$code" = "$TIMED_OUT" ]; then status=timeout
+    elif [ "$code" = 0 ] && [ -s "$OUT/$who.md" ]; then status=done
+    else rm -f "$OUT/$who.md"; status="failed (exit $code, see $who.err)"; fi
+  else
+    status="skipped (ping failed, see $who-ping.err)"
+  fi
+  echo "$status" > "$OUT/$who.status"
+}
+
+# A stopped round must not leave an attacker running: stop each attacker's wrapper, which kills its process group.
+PIDS=""
+stop_round() { for p in $PIDS; do pkill -TERM -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; exit 143; }
+trap stop_round TERM HUP
+
+for who in $ATTACKERS; do
+  attack_one "$who" &
+  PIDS="$PIDS $!"
+done
+wait
 
 {
   echo "# Attack round on ${SHA:0:8} (base $BASE)"
   echo
-  echo "- codex: $status"
-  [ -s "$OUT/codex.md" ] && { echo; echo "## codex"; echo; cat "$OUT/codex.md"; }
+  for who in $ATTACKERS; do echo "- $who: $(cat "$OUT/$who.status")"; done
+  for who in $ATTACKERS; do
+    [ -s "$OUT/$who.md" ] && { echo; echo "## $who"; echo; cat "$OUT/$who.md"; }
+  done
 } > "$OUT/findings.md"
 sed '/^## /,$d' "$OUT/findings.md" | grep '^-\|^#'
 echo "findings: $OUT/findings.md"

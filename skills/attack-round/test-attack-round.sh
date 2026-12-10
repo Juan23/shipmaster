@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests attack-round.sh against a fake codex binary; no network, no real models.
+# Tests attack-round.sh against fake codex and agy binaries; no network, no real models.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/attack-round.sh"
@@ -51,10 +51,46 @@ case "$behavior" in
     [ -z "${CODEX_CHILD_PID_FILE:-}" ] || echo "$child" > "$CODEX_CHILD_PID_FILE"
     wait "$child";;
 esac
+sleep "${FAKE_SLEEP:-0}"
 printf 'CODEX finding (%s)\n- bullet inside finding\n' "$(printf '%s\n' "$prompt" | grep -o 'commit in [^ ]*\.\.HEAD' | head -n 1)" > "$out"
+[[ "$prompt" == *"Do not start other agents"* ]] && echo "has-agy-lines" >> "$out"
+exit 0
 EOF2
 chmod +x "$T/bin/codex"
 export CODEX_BIN="$T/bin/codex"
+
+# Fake agy: FAKE_AGY = ok | quota | down | hang | fail. Exits 2 unless called in plan mode on the pinned model.
+cat > "$T/bin/agy" <<'EOF3'
+#!/bin/bash
+prompt="" mode="" model="" timeout="" format=""
+behavior="${FAKE_AGY:-ok}"
+while [ $# -gt 0 ]; do
+  case "$1" in -p) prompt="$2"; shift 2;; --mode) mode="$2"; shift 2;; --model) model="$2"; shift 2;; --print-timeout) timeout="$2"; shift 2;; --output-format) format="$2"; shift 2;; *) exit 2;; esac
+done
+[ "$mode" = plan ] && [ "$model" = gemini-4-hydrogen-high ] || exit 2
+if [[ "$prompt" == *"Reply with just: pong"* ]]; then
+  [ "$timeout" = 60s ] || exit 2
+  [ "$behavior" = quota ] && { echo "You've hit your usage limit." >&2; exit 1; }
+  [ "$behavior" = down ] && sleep 30
+  echo pong
+  exit 0
+fi
+[ "$timeout" = 0 ] && [ "$format" = text ] && [ "$(git log -1 --format=%s)" = "test change" ] || exit 2
+case "$behavior" in
+  fail) echo "stream error" >&2; exit 1;;
+  hang)
+    sleep 37 &
+    child=$!
+    [ -z "${AGY_CHILD_PID_FILE:-}" ] || echo "$child" > "$AGY_CHILD_PID_FILE"
+    wait "$child";;
+esac
+sleep "${FAKE_SLEEP:-0}"
+echo "AGY finding"
+[[ "$prompt" == *"Do not start other agents"* ]] && echo "has-agy-lines"
+exit 0
+EOF3
+chmod +x "$T/bin/agy"
+export AGY_BIN="$T/bin/agy"
 
 R="$T/repo"
 git init -q "$R" && cd "$R" || exit 1
@@ -90,7 +126,10 @@ run all-ok
 F="$T/out-all-ok/findings.md"
 grep -q "CODEX finding" "$F" && grep -q "^- codex: done$" "$F" && pass "codex reviewed the change in a read-only sandbox" || fail "codex finding missing"
 [ "$(cat "$T/all-ok.exit")" = 0 ] && pass "exit 0" || fail "exit $(cat "$T/all-ok.exit")"
-[ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "throwaway worktree removed" || fail "worktree left behind"
+[ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "throwaway worktrees removed" || fail "worktree left behind"
+grep -q "^- agy: done$" "$F" && grep -q "^## agy$" "$F" && grep -q "^AGY finding$" "$F" && pass "agy ran too, in plan mode on its pinned model, and has its own section" || fail "agy section missing"
+sed -n '/^## codex$/,/^## agy$/p' "$F" | grep -q has-agy-lines && fail "agy-only prompt lines reached codex" || pass "the agy-only prompt lines go to agy alone"
+sed -n '/^## agy$/,$p' "$F" | grep -q has-agy-lines && pass "agy's prompt carries its command-shape lines" || fail "agy prompt lacks the command-shape lines"
 grep -q '^- bullet inside finding$' "$F" && ! grep -q "bullet inside finding" "$T/all-ok.log" && pass "the full finding is saved and the printed summary shows status only" || fail "finding bullet missing or leaked into the printed summary"
 
 perl -e 'setpgrp(0, 0); exec @ARGV' env FAKE_CODEX=hang CODEX_CHILD_PID_FILE="$T/stopped-child" ATTACK_LIMIT=30 "$SCRIPT" --base HEAD~1 --out "$T/out-stopped" > /dev/null 2>&1 &
@@ -105,6 +144,21 @@ wait "$stopped" 2>/dev/null
 sleep 1
 child_exited "$T/stopped-child" && pass "stopping the round stops its reviewer" || fail "a stopped round left a reviewer running"
 [ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "a stopped round removes its worktree" || fail "a stopped round left a worktree"
+
+# TERM or HUP to the script alone (not its process group) must still stop both attackers.
+for sig in TERM HUP; do
+  rm -f "$T/solo-codex-child" "$T/solo-agy-child"
+  env FAKE_CODEX=hang FAKE_AGY=hang CODEX_CHILD_PID_FILE="$T/solo-codex-child" AGY_CHILD_PID_FILE="$T/solo-agy-child" ATTACK_LIMIT=30 "$SCRIPT" --base HEAD~1 --out "$T/out-solo-$sig" > /dev/null 2>&1 &
+  solo=$!
+  for attempt in 1 2 3 4 5 6 7 8; do
+    [ -s "$T/solo-codex-child" ] && [ -s "$T/solo-agy-child" ] && break
+    sleep 1
+  done
+  kill -$sig "$solo"
+  wait "$solo" 2>/dev/null
+  sleep 1
+  child_exited "$T/solo-codex-child" && child_exited "$T/solo-agy-child" && [ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "$sig to the script alone stops both attackers and removes both worktrees" || fail "$sig left an attacker running or a worktree behind"
+done
 
 run no-quota FAKE_CODEX=quota
 grep -q "codex: skipped (ping failed" "$T/out-no-quota/findings.md" && pass "codex out of quota skips the round" || fail "out of quota not skipped"
@@ -141,6 +195,34 @@ grep -q keep "$T/out-shared/merge-reviewer.err" && pass "a shared output folder 
 env FAKE_CODEX=quota "$SCRIPT" --base HEAD~1 --out "$T/out-reuse" > /dev/null 2>&1
 F="$T/out-reuse/findings.md"
 grep -q "codex: skipped" "$F" && ! grep -q "CODEX finding" "$F" && pass "a reused output folder shows no earlier answers" || fail "earlier answers leaked into a reused folder"
+
+start=$(date +%s)
+run parallel FAKE_SLEEP=4
+took=$(( $(date +%s) - start ))
+grep -q "^- codex: done$" "$T/out-parallel/findings.md" && grep -q "^- agy: done$" "$T/out-parallel/findings.md" && [ "$took" -lt 7 ] && pass "both attackers run at the same time (${took}s for two 4s reviews)" || fail "attackers did not run in parallel (${took}s)"
+
+run agy-no-quota FAKE_AGY=quota
+F="$T/out-agy-no-quota/findings.md"
+grep -q "^- agy: skipped (ping failed" "$F" && grep -q "^- codex: done$" "$F" && grep -q "usage limit" "$T/out-agy-no-quota/agy-ping.err" && pass "agy out of quota is skipped while codex still reviews" || fail "agy ping failure not isolated"
+
+run agy-down FAKE_AGY=down PING_LIMIT=2
+grep -q "no answer within 2s" "$T/out-agy-down/agy-ping.err" && grep -q "^- agy: skipped" "$T/out-agy-down/findings.md" && pass "a hung agy ping skips agy" || fail "hung agy ping not skipped"
+
+run agy-hang FAKE_AGY=hang AGY_CHILD_PID_FILE="$T/agy-timed-out-child" ATTACK_LIMIT=3
+F="$T/out-agy-hang/findings.md"
+grep -q "^- agy: timeout$" "$F" && grep -q "^- codex: done$" "$F" && pass "a hung agy review is a timeout and codex is unaffected" || fail "agy timeout not isolated"
+child_exited "$T/agy-timed-out-child" && pass "a timed-out agy leaves no child processes" || fail "agy child still running or never started"
+
+run agy-failed FAKE_AGY=fail
+grep -q "^- agy: failed (exit 1, see agy.err)$" "$T/out-agy-failed/findings.md" && pass "a failed agy review is reported as failed" || fail "failed agy review not reported"
+
+"$SCRIPT" --base HEAD~1 --out "$T/out-only-agy" --only agy > /dev/null 2>&1
+F="$T/out-only-agy/findings.md"
+grep -q "^- agy: done$" "$F" && ! grep -q "codex" "$F" && [ ! -e "$T/out-only-agy/codex-ping.err" ] && pass "--only agy runs agy alone" || fail "--only agy ran codex or lost agy"
+"$SCRIPT" --base HEAD~1 --out "$T/out-only-codex" --only codex > /dev/null 2>&1
+F="$T/out-only-codex/findings.md"
+grep -q "^- codex: done$" "$F" && ! grep -q "agy" "$F" && [ ! -e "$T/out-only-codex/agy-ping.err" ] && pass "--only codex runs codex alone" || fail "--only codex ran agy or lost codex"
+"$SCRIPT" --base HEAD~1 --out "$T/out-bad-only" --only gemini > /dev/null 2>&1; [ "$?" = 2 ] && pass "an unknown --only value is refused (exit 2)" || fail "bad --only accepted"
 
 echo c >> f.txt
 run dirty

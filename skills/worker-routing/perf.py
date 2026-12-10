@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Worker performance log: `route` to pick a tier, `add` to record a finished worker, `stats` for humans.
+"""Worker performance log: `route` to pick a tier, `add` to record a finished worker, `attack` to record an attacker's round, `stats` for humans.
 
 One log for every project, in this user-level skill folder: ~/.claude/skills/worker-routing/agent-performance-log.jsonl
 """
@@ -21,6 +21,7 @@ PLATFORMS = ["ios", "android", "both", "none"]
 OUTCOMES = ["pass", "partial", "fail"]
 BLOCKERS = ["none", "model", "env"]
 REWORK_ORDER = "kind date task tier type complexity cycles wall_min note".split()
+ATTACK_ORDER = "kind date task attacker found real unique ktok note".split()
 ORDER = "date model effort type platform task complexity outcome blocker attempts interventions escalated_from escalated_to ktok wall_min note".split()
 
 
@@ -42,10 +43,11 @@ def load(p):
 def split(rows):
     """Worker rows, plus the set of tasks a later rework row charged back to them."""
     reworked = {r["task"] for r in rows if r.get("kind") == "rework"}
-    return [r for r in rows if r.get("kind") != "rework"], reworked
+    return [r for r in rows if r.get("kind") not in ("rework", "attack")], reworked
 
 
 def stats(rows, a):
+    rows_all = rows
     rw = [r for r in rows if r.get("kind") == "rework" and (not a.type or r["type"] == a.type)]
     rows, reworked = split(rows)
     if a.type:
@@ -86,38 +88,39 @@ def stats(rows, a):
         for t in sorted(g):
             v = g[t]
             print(f"  {t:34}{len(v):>3} reworks, {sum(r['cycles'] for r in v)} rebuild/retest cycles, {sum(r.get('wall_min') or 0 for r in v):.0f} min")
+    attacks = [r for r in rows_all if r.get("kind") == "attack"]
+    if attacks:
+        g = collections.defaultdict(list)
+        for r in attacks:
+            g[r["attacker"]].append(r)
+        print("\nAttackers:")
+        print(f"  {'attacker':34}{'rounds':>7}{'found':>7}{'real':>6}{'real%':>7}{'unique':>8}{'real/round':>12}")
+        for t in sorted(g):
+            v = g[t]
+            found, real = sum(r["found"] for r in v), sum(r["real"] for r in v)
+            pct = f"{100 * real / found:.0f}%" if found else "-"
+            print(f"  {t:34}{len(v):>7}{found:>7}{real:>6}{pct:>7}{sum(r['unique'] for r in v):>8}{real / len(v):>12.1f}")
 
 
-# Owner, 2026-12-06: agy's tiers go first, then Sol's, then Claude's.
-CHEAP = "hydrogen-high"
-SOL = ["sol-medium", "sol-high"]
-EXTERNAL = [CHEAP, "neon-medium"] + SOL
+# Owner, 2026-12-10: Claude builds every worker task; Codex and agy attack pull requests.
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
 CLAUDE = ["sonnet-high"] + OPUS
-TIERS = EXTERNAL + CLAUDE
+TIERS = CLAUDE
 CLAUDE_ONLY = ("review",)
-NO_SOL = ("merge", "device-run", "harness-fix")  # Codex's sandbox blocks writes to .git, ~/.gradle and ~/.maestro
+ATTACKERS = ["sol-medium", "hydrogen-high"] + CLAUDE
+# Tiers no longer routed: `--after` accepts and ignores them, so old commands keep working. Their rows still show in stats.
 RETIRED = {"haiku-high": None, "haiku-medium": None, "haiku-xhigh": None, "sonnet-medium": None,
-           "deepseek-high": None, "hydrogen-medium": None, "opus-low": "sonnet-high"}
-
-
-def cheap(type_, c):
-    """Cheap work, Hydrogen's: audits at any complexity; cleanup, merge and coding below c2.5."""
-    return type_ == "audit" or (type_ in ("cleanup", "merge", "coding") and c < 2.5)
+           "deepseek-high": None, "hydrogen-medium": None, "opus-low": "sonnet-high",
+           "hydrogen-high": None, "neon-medium": None, "sol-medium": None, "sol-high": None}
 
 
 def row_tier(r):
     return f"{tier_name(r['model'])}-{r['effort']}"
 
 
-def ladder_for(a, tried):
-    """The tiers in routing order, skipping tried tiers for worker tasks. Reviews are Claude's."""
-    if a.type in CLAUDE_ONLY:
-        return CLAUDE.copy()
-    is_cheap = cheap(a.type, a.complexity)
-    agy = [CHEAP, "neon-medium"] if is_cheap else ["neon-medium", CHEAP]
-    ladder = agy + ([] if a.type in NO_SOL else SOL)
-    return [x for x in ladder + CLAUDE if x not in tried]
+def ladder_for(type_, tried):
+    """Reviews climb the full ladder from the tried tier; worker tasks skip tried tiers."""
+    return CLAUDE.copy() if type_ in CLAUDE_ONLY else [x for x in CLAUDE if x not in tried]
 
 
 def cx(s):
@@ -145,15 +148,14 @@ def route(rows, a):
     rows, reworked = split(rows)
     stalled = [tier(x) for x in a.after or []]
     tried = [RETIRED.get(x, x) for x in stalled]
-    ladder = ladder_for(a, tried)
+    ladder = ladder_for(a.type, tried)
     if not ladder:
         print(f"route: none (every tier tried: {', '.join(stalled)}); tell the owner")
         return
     ev = collections.defaultdict(list)
     for r in rows:
         t = row_tier(r)
-        fan_out = (r.get("note") or "").startswith("fan-out:")  # one pass of several tries says little of one worker
-        if r["type"] == a.type and r.get("blocker") != "env" and not fan_out and t in ladder and abs((r.get("complexity") or 0) - a.complexity) <= 1.0:
+        if r["type"] == a.type and r.get("blocker") != "env" and t in ladder and abs((r.get("complexity") or 0) - a.complexity) <= 1.0:
             ev[t].append(r)
     val = lambda r: max({"pass": 1, "partial": 0.5}.get(r["outcome"], 0) - 0.5 * (r["task"] in reworked), 0)
     score = {t: sum(val(r) for r in v) / len(v) for t, v in ev.items()}
@@ -219,6 +221,17 @@ def rework(rows, a, p):
     print(f"appended rework row {len(rows) + 1} against {r['tier']} ({w['date']}) to {p}")
 
 
+def attack(rows, a, p):
+    """One row per attacker per round."""
+    if not 0 <= a.unique <= a.real <= a.found:
+        sys.exit(f"perf.py: need 0 <= unique <= real <= found, got found={a.found} real={a.real} unique={a.unique}")
+    r = {"kind": "attack", "date": a.date or date.today().isoformat(), "task": a.task, "attacker": a.attacker,
+         "found": a.found, "real": a.real, "unique": a.unique, "ktok": a.ktok, "note": a.note}
+    with open(p, "a") as f:
+        f.write(json.dumps({k: r[k] for k in ATTACK_ORDER}) + "\n")
+    print(f"appended attack row {len(rows) + 1} for {a.attacker} to {p}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--log", help="override log path")
@@ -237,6 +250,15 @@ def main():
     rw.add_argument("--wall-min", type=float, help="wall-clock minutes the rework cost")
     rw.add_argument("--date")
     rw.add_argument("--note", required=True)
+    at = sub.add_parser("attack", help="one attacker's findings in one pull request round")
+    at.add_argument("--attacker", required=True, choices=ATTACKERS)
+    at.add_argument("--task", required=True, help="exact task of the pull request round")
+    at.add_argument("--found", required=True, type=int, help="findings the attacker reported")
+    at.add_argument("--real", required=True, type=int, help="findings that survived triage")
+    at.add_argument("--unique", required=True, type=int, help="real findings neither the other attacker nor the merge-reviewer reported")
+    at.add_argument("--ktok", type=int)
+    at.add_argument("--date")
+    at.add_argument("--note", required=True)
     d = sub.add_parser("add")
     d.add_argument("--model", required=True, help=" | ".join(MODELS))
     d.add_argument("--effort", required=True, choices=EFFORTS)
@@ -264,6 +286,8 @@ def main():
         route(load(p), a)
     elif a.cmd == "stats":
         stats(load(p), a)
+    elif a.cmd == "attack":
+        attack(load(p), a, p)
     elif a.cmd == "rework":
         if a.cycles < 1:
             sys.exit("perf.py: --cycles must be >= 1")
