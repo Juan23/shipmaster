@@ -49,7 +49,7 @@ def agy_tightest(out):
     """The Gemini window (five-hour or weekly) with the least left, as (percent left, "reset (window)").
     Both lines must be readable: a missing or unreadable one must not pass as ok."""
     seen = {}
-    for m in re.finditer(r"Gemini Models\s+(Five Hour|Weekly) Limit Remaining[ \t]+(\S+)[ \t]*(\S*)", out):
+    for m in re.finditer(r"Gemini Models\s+(Five Hour|Weekly) Limit Remaining[ \t]+(\S+)[ \t]+(\S+)", out):
         pct = re.fullmatch(r"(\d+)%", m[2])
         if not pct:
             raise RuntimeError(f"agy /quota {m[1]} line is unreadable: {m[2]!r}")
@@ -78,7 +78,10 @@ if __name__ == "__main__":
         assert agy_tightest(quota.replace("46%", "99%"))[1].endswith("(5-hour)")
         for broken in (quota.split("\n")[1],  # weekly line missing
                        quota.replace("46%", "unavailable"),  # weekly line unreadable
-                       quota.replace("88%", "unavailable"), ""):
+                       quota.replace("88%", "unavailable"),
+                       quota.replace(" 2026-12-13T02:39:29Z", ""),  # weekly reset missing
+                       quota.replace(" 2026-12-10T16:12:40Z", ""),  # five-hour reset missing
+                       ""):
             try:
                 agy_tightest(broken)
             except RuntimeError:

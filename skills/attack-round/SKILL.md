@@ -40,7 +40,7 @@ Run this in the background from the branch's checkout. Allow up to two minutes f
 
 - Add `--only codex` or `--only agy` to run one attacker.
 - One round at a time per `--out` folder: a second run is refused while either attacker's worktree exists.
-- Stop a background round with TERM (`kill <pid>`): a background job ignores Ctrl+C. The script then stops both attackers and removes its worktrees.
+- Stop a background round with TERM (`kill <pid>`): a background job ignores Ctrl+C. The script then stops every attacker it started and removes its worktrees.
 - Each attacker runs in its own throwaway worktree at the branch's commit, deleted at the end, also when the round is stopped.
 - Codex runs `gpt-6.2-sol` at medium effort in its read-only sandbox.
 - agy runs `gemini-4-hydrogen-high` with `--mode accept-edits`. It has no hard read-only sandbox: it runs in its own throwaway worktree, and its prompt tells it to write nothing (a write attempt ends its run with no output). Plan mode does not work headless: agy writes `implementation_plan.md` into its own brain folder, headless mode denies that write, and the run ends with no output (5 of 5 plan-mode pings failed on 2026-12-10; accept-edits pings returned pong). Codex keeps its real read-only sandbox.

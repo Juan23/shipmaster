@@ -31,7 +31,7 @@ OUT="${OUT:-${TMPDIR:-/tmp}/attack-round-${SHA:0:8}}"
 mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd)" || { echo "cannot use --out $OUT as a folder" >&2; exit 2; }
 # A round already running in this folder, whichever attackers it runs, must keep its files and its findings.md.
 for who in codex agy; do
-  [ ! -e "$OUT/wt-$who" ] || { echo "a round is already running in $OUT; if it is left over, run: git worktree remove --force $OUT/wt-$who (or git worktree prune)" >&2; exit 2; }
+  [ ! -e "$OUT/wt-$who" ] || { echo "a round is already running in $OUT; if it is left over, run: git worktree remove -f -f $OUT/wt-$who (or git worktree prune)" >&2; exit 2; }
 done
 # A reused folder must not show an earlier run's outputs under this run's status lines.
 for who in codex agy; do
@@ -41,11 +41,13 @@ done
 # Each attacker gets its own detached worktree: it pins the review to this commit, and neither sees the other's files.
 # Cleanup removes only the worktrees this run added: an overlapping run on the same --out owns the others.
 ADDED=""
-cleanup() { for who in $ADDED; do git -C "$REPO" worktree remove --force "$OUT/wt-$who" 2>/dev/null; done; }
+# Two forces: git keeps a worktree locked while its add is still running.
+cleanup() { for who in $ADDED; do git -C "$REPO" worktree remove -f -f "$OUT/wt-$who" 2>/dev/null; done; }
 trap cleanup EXIT
+trap 'exit 143' TERM HUP INT # bash runs this after the running git exits, so cleanup sees the finished worktree
 for who in $ATTACKERS; do
-  ADDED="$ADDED $who" # before the add: a signal in the middle of it must still find the worktree
-  git -C "$REPO" worktree add -q --detach "$OUT/wt-$who" "$SHA" || { ADDED="${ADDED% $who}"; exit 2; }
+  ADDED="$ADDED $who" # kept when the add fails: git may have registered the worktree before a hook failed
+  git -C "$REPO" worktree add -q --detach "$OUT/wt-$who" "$SHA" || exit 2
 done
 
 # Run each command in its own process group so its children also stop at the limit.
@@ -101,9 +103,11 @@ attack_one() { # attack_one <attacker>: runs in a subshell and leaves its status
   echo "$status" > "$OUT/$who.status"
 }
 
-# A stopped round must not leave an attacker running: stop each attacker's wrapper, which kills its process group.
+# A stopped round must not leave an attacker running. Job control gives each worker its own process group, and a
+# signal to the group reaches the worker and its wrapper alike, whatever the worker is about to start.
+set -m
 PIDS=""
-stop_round() { for p in $PIDS; do pkill -TERM -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; exit 143; }
+stop_round() { for p in $PIDS; do kill -TERM -- "-$p" 2>/dev/null; done; exit 143; }
 trap stop_round TERM HUP INT
 
 for who in $ATTACKERS; do

@@ -277,13 +277,12 @@ echo keep > "$T/out-file"
 "$SCRIPT" --base HEAD~1 --out "$T/out-file" > "$T/out-file.log" 2>&1; code=$?
 [ "$code" = 2 ] && grep -q "cannot use --out" "$T/out-file.log" && [ "$(cat "$T/out-file")" = keep ] && [ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "an --out that is a file is refused (exit 2)" || fail "file as --out not refused cleanly (exit $code)"
 
-# TERM while git is still adding a worktree: that worktree must go too.
+# TERM while git is still adding a worktree: the worktree git adds after the signal must go too.
 mkdir -p "$T/gitbin"
 cat > "$T/gitbin/git" <<EOF4
 #!/bin/bash
-"$(command -v git)" "\$@"; rc=\$?
 case "\$*" in *"worktree add"*) sleep 4;; esac
-exit \$rc
+exec "$(command -v git)" "\$@"
 EOF4
 chmod +x "$T/gitbin/git"
 PATH="$T/gitbin:$PATH" "$SCRIPT" --only codex --base HEAD~1 --out "$T/out-setup" > /dev/null 2>&1 &
@@ -291,9 +290,38 @@ setup=$!
 sleep 2
 kill -TERM "$setup"
 wait "$setup" 2>/dev/null
-sleep 1
-[ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "TERM during setup removes the worktree git had just added" || fail "TERM during setup left a worktree behind"
+sleep 4
+[ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "TERM during setup removes the worktree git adds afterwards" || fail "TERM during setup left a worktree behind"
 git -C "$R" worktree prune
+
+# A worktree add that fails after git registered the worktree (a failing post-checkout hook) leaves nothing behind.
+printf '#!/bin/sh\nexit 1\n' > "$R/.git/hooks/post-checkout"
+chmod +x "$R/.git/hooks/post-checkout"
+"$SCRIPT" --only agy --base HEAD~1 --out "$T/out-hook" > /dev/null 2>&1; code=$?
+rm -f "$R/.git/hooks/post-checkout"
+[ "$code" = 2 ] && [ ! -e "$T/out-hook/wt-agy" ] && [ -z "$(git -C "$R" worktree list | sed 1d)" ] && pass "a failed worktree add leaves no worktree behind" || fail "failed worktree add left a worktree (exit $code)"
+git -C "$R" worktree prune
+
+# TERM in the gap between the ping and the review must stop the review from starting.
+mkdir -p "$T/catbin"
+cat > "$T/catbin/cat" <<EOF5
+#!/bin/bash
+case "\$*" in *common.md) sleep 3;; esac
+exec /bin/cat "\$@"
+EOF5
+chmod +x "$T/catbin/cat"
+rm -f "$T/gap-child"
+PATH="$T/catbin:$PATH" FAKE_AGY=hang AGY_CHILD_PID_FILE="$T/gap-child" ATTACK_LIMIT=30 "$SCRIPT" --only agy --base HEAD~1 --out "$T/out-gap" > /dev/null 2>&1 &
+gap=$!
+for attempt in 1 2 3 4 5 6 7 8; do
+  [ -s "$T/out-gap/agy-ping.md" ] && break
+  sleep 1
+done
+sleep 1
+kill -TERM "$gap"
+wait "$gap" 2>/dev/null
+sleep 5
+[ ! -s "$T/gap-child" ] && pass "TERM between the ping and the review starts no review" || fail "a review started after the round was stopped"
 
 # ATTACK DONE must close the answer; the ping must be exactly pong.
 run partial FAKE_AGY=partial FAKE_CODEX=partial
