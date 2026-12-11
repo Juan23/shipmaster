@@ -2,7 +2,7 @@
 
 Claude Code skills for routing workers from a performance log and reviewing changes. Claude orchestrates and reviews.
 
-- **attack-round** runs agy (Neon) when available on each code PR round alongside Claude’s `merge-reviewer`, with a fallback reviewer when Neon is unavailable.
+- **attack-round** runs agy (Neon) when available on each code PR round alongside Claude's `merge-reviewer`, with a fallback reviewer when Neon is unavailable.
 - **worker-routing** picks a tier for each task and records worker outcomes.
 
 ## worker-routing

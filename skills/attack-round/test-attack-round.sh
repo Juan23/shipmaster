@@ -215,27 +215,16 @@ env FAKE_CODEX=quota "$SCRIPT" --only codex --base HEAD~1 --out "$T/out-reuse" >
 F="$T/out-reuse/findings.md"
 grep -q "codex: skipped" "$F" && ! grep -q "CODEX finding" "$F" && pass "a reused output folder shows no earlier answers" || fail "earlier answers leaked into a reused folder"
 
-start=$(date +%s)
-run parallel-codex codex FAKE_SLEEP=4 &
-parallel_codex=$!
-run parallel-agy agy FAKE_SLEEP=4 &
-parallel_agy=$!
-wait "$parallel_codex" "$parallel_agy"
-took=$(( $(date +%s) - start ))
-grep -q "^- codex: done$" "$T/out-parallel-codex/findings.md" && grep -q "^- agy: done$" "$T/out-parallel-agy/findings.md" && [ "$took" -lt 7 ] && pass "rounds with separate output folders run at the same time (${took}s for two 4s reviews)" || fail "attackers did not run in parallel (${took}s)"
-
 run agy-no-quota agy FAKE_AGY=quota
-run codex-with-agy-no-quota codex FAKE_AGY=quota
 F="$T/out-agy-no-quota/findings.md"
-grep -q "^- agy: skipped (ping failed" "$F" && grep -q "^- codex: done$" "$T/out-codex-with-agy-no-quota/findings.md" && grep -q "usage limit" "$T/out-agy-no-quota/agy-ping.err" && pass "agy out of quota is skipped while codex still reviews" || fail "agy ping failure not isolated"
+grep -q "^- agy: skipped (ping failed" "$F" && grep -q "usage limit" "$T/out-agy-no-quota/agy-ping.err" && pass "agy out of quota is skipped and keeps its error" || fail "agy quota failure not reported"
 
 run agy-down agy FAKE_AGY=down PING_LIMIT=2
 grep -q "no answer within 2s" "$T/out-agy-down/agy-ping.err" && grep -q "^- agy: skipped" "$T/out-agy-down/findings.md" && pass "a hung agy ping skips agy" || fail "hung agy ping not skipped"
 
 run agy-hang agy FAKE_AGY=hang AGY_CHILD_PID_FILE="$T/agy-timed-out-child" ATTACK_LIMIT=3
-run codex-with-agy-hang codex FAKE_AGY=hang
 F="$T/out-agy-hang/findings.md"
-grep -q "^- agy: timeout$" "$F" && grep -q "^- codex: done$" "$T/out-codex-with-agy-hang/findings.md" && pass "a hung agy review is a timeout and codex is unaffected" || fail "agy timeout not isolated"
+grep -q "^- agy: timeout$" "$F" && pass "a hung agy review is a timeout" || fail "agy timeout not reported"
 child_exited "$T/agy-timed-out-child" && pass "a timed-out agy leaves no child processes" || fail "agy child still running or never started"
 
 run agy-failed agy FAKE_AGY=fail

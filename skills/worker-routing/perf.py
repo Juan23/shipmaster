@@ -106,7 +106,7 @@ def stats(rows, a):
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
 CLAUDE = ["sonnet-high"] + OPUS
 TIERS = ["sol-medium", "sol-high", "sol-xhigh"] + CLAUDE
-# Merge, device and harness tasks need writes outside Sol's sandbox.
+# Merges, device runs and harness fixes need writes outside Sol's sandbox.
 CLAUDE_ONLY = ("review", "frontend", "merge", "device-run", "harness-fix")
 ATTACKERS = ["neon-high", "sol-medium"] + CLAUDE
 # Tiers no longer routed: `--after` accepts and ignores them, so old commands keep working. Their rows still show in stats.
@@ -257,7 +257,7 @@ def main():
     at.add_argument("--task", required=True, help="exact task of the pull request round")
     at.add_argument("--found", required=True, type=int, help="findings the attacker reported")
     at.add_argument("--real", required=True, type=int, help="findings that survived triage")
-    at.add_argument("--unique", required=True, type=int, help="real findings neither the other attacker nor the merge-reviewer reported")
+    at.add_argument("--unique", required=True, type=int, help="real findings that appear only in this attacker's report for the round. Check the merge-reviewer's report too.")
     at.add_argument("--ktok", type=int)
     at.add_argument("--date")
     at.add_argument("--note", required=True)

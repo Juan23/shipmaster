@@ -5,6 +5,7 @@ Only Sol keeps a floor: the owner lets agy run its window to empty."""
 import json, re, subprocess, sys, threading
 from datetime import datetime, timezone
 
+# % left
 SMALL_ONLY_BELOW = 14
 SKIP_BELOW = 7
 
@@ -21,10 +22,10 @@ def tightest(limits):
     """The Codex window with the least quota left decides Sol's verdict."""
     names = {300: "5-hour", 10080: "weekly"}
     windows = []
-    for window in (limits["primary"], limits["secondary"]):
+    for window in (limits.get("primary"), limits.get("secondary")):
         if window is None:
             continue
-        minutes = window["windowDurationMins"]
+        minutes = window.get("windowDurationMins")
         resets = datetime.fromtimestamp(window["resetsAt"], timezone.utc).isoformat()
         windows.append((100 - window["usedPercent"], resets, names.get(minutes, f"{minutes}-min")))
     if not windows:
@@ -85,6 +86,7 @@ if __name__ == "__main__":
         assert tightest({"primary": light, "secondary": heavy}) == (15, "1970-01-01T01:00:00+00:00", "weekly")
         assert tightest({"primary": heavy, "secondary": light})[2] == "weekly"
         assert tightest({"primary": None, "secondary": light})[2] == "5-hour"
+        assert tightest({"primary": light}) == (90, "1970-01-01T00:00:00+00:00", "5-hour")
         assert tightest({"primary": dict(light, windowDurationMins=60), "secondary": None})[2] == "60-min"
         try:
             tightest({"primary": None, "secondary": None})

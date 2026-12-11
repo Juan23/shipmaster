@@ -49,7 +49,7 @@ rm -f "$OUT/findings.md"
 for who in codex agy; do
   rm -f "$OUT/$who.md" "$OUT/$who.err" "$OUT/$who.status" "$OUT/$who-ping.md" "$OUT/$who-ping.err"
 done
-# Each attacker gets its own detached worktree: it pins the review to this commit, and neither sees the other's files.
+# The detached worktree pins the review to this commit.
 for who in $ATTACKERS; do
   ADDED="$ADDED $who" # kept when the add fails: git may have registered the worktree before a hook failed
   git -C "$REPO" worktree add -q --detach "$OUT/wt-$who" "$SHA" || exit 2

@@ -80,14 +80,14 @@ agy -p "<question, then the lines of ~/.claude/skills/attack-round/prompts/agy.m
 
 When the owner asks to use the m1 or m1air, run Claude workers there as Herdr sessions in place of Agent-tool subagents (tested 2026-12-07). Before each dispatch, `hc server status` must exit 0.
 
-- Check: `hc exec --on m1air 'command -v claude node'` prints both paths. If one is missing, the m1air Herdr server lost its login PATH: when `hc exec --on m1air 'hc server status'` shows `"live":0`, restart it with `ssh m1air 'zsh -lc "hc server stop; hc server start"'`. With live terminals there, a restart would end them: tell the owner.
+- Check that `hc exec --on m1air 'command -v claude node codex'` prints all three paths. If one is missing, check `hc exec --on m1air 'hc server status'`. If it shows `"live":0`, restart Herdr with `ssh m1air 'zsh -lc "hc server stop; hc server start"'` to restore its login PATH. If there are live terminals, tell the owner. A restart ends those sessions.
 - Paths there start with `/Users/Juan`; the SKC clone is `/Users/Juan/Projects/source`. Make the worktree there with `hc exec --on m1air '<git command>'`.
 - Start: `hc run --bg --no-notify --no-parent --on m1air --name <worker> --cwd <worktree> claude --model <sonnet|opus> --effort <effort>`. Address the worker as `m1air/<worker>`. A terminal here cannot parent an m1air worker, and `hc wait --children` does not reach the m1air.
-- Run the same Sol `codex exec` command as a Herdr session with `hc run ... --on m1air ... codex exec ...`.
 - `hc wait m1air/<worker> --timeout 60` until it is `idle`. Close a start dialog with `hc keys m1air/<worker> esc`. Before each later `hc send`, `hc read m1air/<worker>`: a menu can stay open after a turn while it reports `done`.
 - `hc send m1air/<worker> "<task>"`, the brief ending with "Write your final report to /Users/Juan/Projects/worker-replies/<worker>.md." Make the folder with `hc exec --on m1air 'mkdir -p /Users/Juan/Projects/worker-replies'`.
 - Wait with `hc wait m1air/<worker> --timeout 540` in a foreground Bash call with the Bash `timeout` set to 600000, repeated while it is `working`. `blocked`: `hc read m1air/<worker>` and answer the dialog. Approve a command only when the task needs it and it stays in the worktree.
 - Read the reply with `hc file read --on m1air <path>`. At the end, `hc kill m1air/<worker>` and `hc rm m1air/<worker>`.
+- For Sol, use only this Bash call and its log. Run the call here in the background. Put `<log>` under `/Volumes/ExternalSSD/claude-work` on the m1air. `ssh m1air 'zsh -lc "cd <worktree> && ~/.claude/skills/worker-routing/run-external.sh <log> 30 codex exec -m gpt-6.2-sol -c model_reasoning_effort=<effort> --sandbox workspace-write -c sandbox_workspace_write.network_access=true -C <worktree> --json \"<task>\""'`. Use the Bash call to wait for completion. Read the last `agent_message` in the log with `ssh m1air 'tail -5 <log>'`. The test on 2026-12-11 returned `pong` and exit code 0.
 - PR reviews stay here as `merge-reviewer` (rule 4).
 - Bring the code back: push the worker's branch from the m1air with `hc exec --on m1air 'git -C <worktree> push -u origin <branch>'`, then fetch it here and check it as usual.
 - Ktok on the m1air is unknown: say so in the note.
@@ -115,17 +115,17 @@ Every routed worker task gets three shadows: the same brief, run at the same tim
 
 When a worker returns `partial`/`fail` with `blocker: model`, self-declines on size, retries blindly, stalls (no progress, or it hits its time limit), or needs a second correction from you: record its row, then `route ... --after <every tier that stalled on this task>` for the next one. An `env` blocker (device, host, network, staging drift) keeps the same tier: fix the environment and redispatch.
 
-- Name every stalled tier each time. For example, after `sonnet-high` and `opus-medium` stall, pass both to `--after` to reach `opus-high`.
+- Name every stalled tier each time. If `sol-medium` and `sol-high` stall, use `--after sol-medium sol-high` to reach `sol-xhigh`.
 
 ## Recording
 
 After **each** worker finishes, append its row before acting on the result:
 
 ```bash
-python3 ~/.claude/skills/worker-routing/perf.py add --model sonnet --effort high --type coding --platform none --task "#88 capacity copy fix" --complexity 3 --outcome pass --blocker none --attempts 0 --interventions 0 --ktok 90 --note "one line: what happened and why"
+python3 ~/.claude/skills/worker-routing/perf.py add --model sol --effort medium --type coding --platform none --task "#88 capacity copy fix" --complexity 3 --outcome pass --blocker none --attempts 0 --interventions 0 --ktok 90 --note "one line: what happened and why"
 ```
 
-- `ktok` is the worker's tokens in thousands. For a Claude subagent, use `subagent_tokens` from the task-notification `<usage>`.
+- `ktok` is the worker's tokens in thousands. For Sol, calculate it as specified under [Sol tiers](#sol-tiers). The example assumes a total of 90,000 input and output tokens. For a Claude subagent, use `subagent_tokens` from the task-notification `<usage>`.
 - `blocker`: `model` when the worker's reasoning or harness code failed it; `env` when the device, host, network, or staging state did; `none` otherwise.
 - `attempts`: device runs or retries used. `interventions`: orchestrator messages that redirected or unblocked it.
 - `--escalated-from`/`--escalated-to`: tier names, set on both rows of a hand-off. `--wall-min` when known.

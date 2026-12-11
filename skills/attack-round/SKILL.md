@@ -18,11 +18,11 @@ Start the attacker and merge-reviewer at the same time. Limit the attack to read
 Neon (agy, `gemini-4-neon-high`) attacks every code PR round when available. Before the round, run `python3 ~/.claude/skills/worker-routing/usage.py`. agy has no quota floor. Its verdict is `ok` until the window is empty, and `skip` if the quota is empty or unreadable.
 
 1. If agy is `ok`, run the script with its default. It pings agy and reviews with agy alone if the ping passes.
-2. If agy is `skip` or the script reports agy as `skipped` or `failed`, use a fallback.
+2. If agy is `skip` or the script reports agy as `skipped`, `failed` or `timeout`, use a fallback.
    - If Sol built the change, use a fresh Claude agent. See [Run: Claude](#run-claude).
    - If Claude built the change and Sol is `ok`, run with `--only codex`.
    - If Claude built the change and Sol is `small` or `skip`, use a fresh Claude agent.
-3. If the Codex fallback is `skipped` or `failed`, use a fresh Claude agent.
+3. If the Codex fallback is `skipped`, `failed` or `timeout`, use a fresh Claude agent.
 
 ## Run: agy or Codex
 
@@ -42,7 +42,7 @@ Run this in the background from the branch's checkout. Allow up to two minutes f
 - The default limit is 20 minutes for the review (`ATTACK_LIMIT` in seconds) and two minutes for the ping (`PING_LIMIT`). At the limit, the script stops the attacker and its child processes.
 - The `--out` folder holds `findings.md` with one status line (`done`, `timeout`, `failed` or `skipped`) and a section for the answer if present.
 - An answer that ends with `ATTACK DONE` is `done`. If that line is missing, the script reports `failed` and keeps the answer in `<attacker>.md`.
-- For `skipped` or `failed`, use the fallback under Who attacks. For `timeout`, give the owner the status line and the path to its `*.err` file. Continue the merge-reviewer round.
+- For `skipped`, `failed` or `timeout`, use the fallback under Who attacks. For `timeout`, also give the owner the status line and the path to its `*.err` file. Continue the merge-reviewer round.
 - agy runs only commands on `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`, and one refusal ends its run with no output. Its prompt (`prompts/agy.md`) bans the command shapes its safety check refuses: `find -exec`, the words pkill, killall and kill, commands in parentheses, inline scripts. Its allow-list line (git, rg, grep, sed, cat, head, tail, ls, wc by name; no bash, sh or the code under review) is one of them. Keep all those lines when you change the prompt.
 
 ## Run: Claude
@@ -71,7 +71,7 @@ Owner, 2026-11-17: "we'll keep the attackers." In a 10-pull-request trial, 72% t
 
 ## Test
 
-Run `bash skills/attack-round/test-attack-round.sh` from the checkout. Fake codex and agy binaries check the Neon default, both `--only` choices, agy's model and mode, and Sol's read-only sandbox. The tests also cover parallel rounds in separate folders, failed and hung pings, time limits, cancellation, failed reviews, output reuse, base refs with a slash, and rejection of uncommitted changes.
+Run `bash skills/attack-round/test-attack-round.sh` from the checkout. Fake codex and agy binaries check the Neon default, both `--only` choices, agy's model and mode, and Sol's read-only sandbox. The tests also cover output folder locks, failed and hung pings, time limits, cancellation, failed reviews, output reuse, base refs with a slash, and rejection of uncommitted changes.
 
 ## Revert
 
@@ -82,4 +82,4 @@ Everything this added, and how to undo each part (about two minutes):
    rm -rf ~/Projects/shipmaster/skills/attack-round ~/.claude/skills/attack-round
    ```
 2. Remove the install line and attack-round references listed by `git grep -n -i 'attack.round' -- README.md skills/worker-routing`.
-3. Tell Claude "attackers off" so it updates the `claude-workers-only` memory.
+3. Tell Claude "attackers off" so it updates the `sol-builds-neon-attacks` memory.

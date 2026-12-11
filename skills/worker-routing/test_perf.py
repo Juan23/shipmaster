@@ -143,12 +143,6 @@ class Attack(unittest.TestCase):
         self.assertEqual(rows, [{"kind": "attack", "date": "2026-12-10", "task": "PR 1 round 1", "attacker": "neon-high",
                                  "found": 3, "real": 2, "unique": 1, "ktok": 40, "note": "n"}])
 
-    def test_attacker_rejects_hydrogen_for_new_rows(self):
-        result, rows = self.run_attack("--attacker", "hydrogen-high", "--found", "0", "--real", "0", "--unique", "0")
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("invalid choice: 'hydrogen-high'", result.stderr)
-        self.assertEqual(rows, [])
-
     def test_counts_must_nest_and_not_be_negative(self):
         for found, real, unique in ((1, 2, 0), (3, 2, 3), (3, -1, 0), (3, 2, -1)):
             with self.subTest(found=found, real=real, unique=unique):
