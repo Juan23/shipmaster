@@ -16,7 +16,9 @@ def row(model, effort, type_="coding", c=3):
 
 
 CLAUDE = ["sonnet-high", "opus-medium", "opus-high", "opus-xhigh"]
-OLD_TIERS = ["hydrogen-high", "neon-medium", "sol-medium", "sol-high"]
+SOL = ["sol-medium", "sol-high", "sol-xhigh"]
+RETIRED = ["haiku-high", "haiku-medium", "haiku-xhigh", "sonnet-medium",
+           "deepseek-high", "hydrogen-medium", "hydrogen-high", "neon-medium"]
 
 
 def cli(log, *args):
@@ -34,40 +36,58 @@ class Route(unittest.TestCase):
             with self.subTest(type=type_, complexity=complexity, after=ladder[:index]):
                 self.assertEqual(routed([], type_, complexity, after=ladder[:index]), expected)
 
-    def test_every_worker_type_routes_on_the_claude_ladder(self):
-        for type_ in perf.TYPES:
-            if type_ == "review":
-                continue
+    def assert_worker_ladder(self, types, ladder):
+        for type_ in types:
             for c in (2, 4):
-                self.assert_route_ladder(type_, c, CLAUDE)
+                self.assert_route_ladder(type_, c, ladder)
                 with self.subTest(type=type_, complexity=c):
-                    self.assertEqual(routed([], type_, c, after=CLAUDE), "none")
+                    self.assertEqual(routed([], type_, c, after=ladder), "none")
+
+    def test_frontend_and_sandbox_limited_workers_use_the_claude_ladder(self):
+        self.assert_worker_ladder(["frontend", "merge", "device-run", "harness-fix"], CLAUDE)
+
+    def test_other_workers_start_on_sol_and_fall_back_to_claude(self):
+        self.assert_worker_ladder(
+            ["audit", "design", "cleanup", "coding", "bug-diagnosis", "harness-build"],
+            SOL + CLAUDE,
+        )
+
+    def test_workers_skip_only_the_tried_tiers(self):
+        self.assertEqual(routed([], "coding", 3, after=["sol-high", "opus-xhigh"]), "sol-medium")
+        self.assertEqual(routed([], "frontend", 3, after=["opus-high", "opus-xhigh"]), "sonnet-high")
 
     def test_reviews_stay_on_sonnet_then_opus(self):
         self.assert_route_ladder("review", 3, CLAUDE)
-        self.assertEqual(routed([], "review", 3, after=OLD_TIERS), "sonnet-high")
+        self.assertEqual(routed([], "review", 3, after=RETIRED + SOL), "sonnet-high")
         self.assertEqual(routed([], "review", 3, after="opus-low"), "opus-medium")
         self.assertEqual(routed([], "review", 3, after="opus-xhigh"), "opus-xhigh")
 
     def test_cli_accepts_retired_names_and_ignores_them(self):
-        ignored = ["haiku-high", "haiku-medium", "haiku-xhigh", "sonnet-medium", "deepseek-high", "hydrogen-medium", *OLD_TIERS]
         with tempfile.TemporaryDirectory() as directory:
             log = os.path.join(directory, "log.jsonl")
             open(log, "w").close()
-            result = cli(log, "route", "--type", "coding", "--complexity", "2", "--after", *ignored)
+            result = cli(log, "route", "--type", "coding", "--complexity", "2", "--after", *RETIRED, "opus-low")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(result.stdout.startswith("route: sonnet-high "), result.stdout)
+        self.assertTrue(result.stdout.startswith("route: sol-medium "), result.stdout)
 
-    def test_a_run_the_environment_stopped_does_not_count_against_sonnet(self):
-        stopped = dict(row("sonnet", "high"), outcome="fail", blocker="env")
-        self.assertEqual(routed([stopped] * 2, "coding", 3), "sonnet-high")
+    def test_cli_accepts_frontend_and_all_live_worker_tiers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = os.path.join(directory, "log.jsonl")
+            open(log, "w").close()
+            result = cli(log, "route", "--type", "frontend", "--complexity", "3", "--after", *SOL, *CLAUDE)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.startswith("route: none "), result.stdout)
+
+    def test_a_run_the_environment_stopped_does_not_count_against_sol(self):
+        stopped = dict(row("sol", "medium"), outcome="fail", blocker="env")
+        self.assertEqual(routed([stopped] * 2, "coding", 3), "sol-medium")
 
     def test_a_weak_tier_is_stepped_over(self):
-        weak_sonnet = [dict(row("sonnet", "high"), outcome="fail")] * 2
-        self.assertEqual(routed(weak_sonnet, "coding", 3), "opus-medium")
+        weak_sol = [dict(row("sol", "medium"), outcome="fail")] * 2
+        self.assertEqual(routed(weak_sol, "coding", 3), "sol-high")
 
     def test_attack_rows_are_no_route_evidence(self):
-        self.assertEqual(routed([attack_row("sol-medium", 3, 2, 1)], "coding", 3), "sonnet-high")
+        self.assertEqual(routed([attack_row("sol-medium", 3, 2, 1)], "coding", 3), "sol-medium")
 
     def test_rows_key_to_their_tiers(self):
         self.assertEqual(perf.tier(f"{perf.MODELS['sol']}/high"), "sol-high")
@@ -118,9 +138,9 @@ class Attack(unittest.TestCase):
                 return result, [json.loads(l) for l in f if l.strip()]
 
     def test_attack_row_has_the_agreed_fields(self):
-        result, rows = self.run_attack("--attacker", "hydrogen-high", "--found", "3", "--real", "2", "--unique", "1", "--ktok", "40", "--date", "2026-12-10")
+        result, rows = self.run_attack("--attacker", "neon-high", "--found", "3", "--real", "2", "--unique", "1", "--ktok", "40", "--date", "2026-12-10")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(rows, [{"kind": "attack", "date": "2026-12-10", "task": "PR 1 round 1", "attacker": "hydrogen-high",
+        self.assertEqual(rows, [{"kind": "attack", "date": "2026-12-10", "task": "PR 1 round 1", "attacker": "neon-high",
                                  "found": 3, "real": 2, "unique": 1, "ktok": 40, "note": "n"}])
 
     def test_counts_must_nest_and_not_be_negative(self):

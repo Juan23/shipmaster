@@ -5,8 +5,9 @@ Only Sol keeps a floor: the owner lets agy run its window to empty."""
 import json, re, subprocess, sys, threading
 from datetime import datetime, timezone
 
-SMALL_ONLY_BELOW = 25  # % left: from here, only a small task, so the window stays near 20%
-SKIP_BELOW = 20
+# % left
+SMALL_ONLY_BELOW = 14
+SKIP_BELOW = 7
 
 
 def verdict(left, floor=True):
@@ -18,9 +19,17 @@ def verdict(left, floor=True):
 
 
 def tightest(limits):
-    """The Codex window (5-hour or weekly) with the least left decides Sol's verdict."""
-    windows = [(100 - w["usedPercent"], datetime.fromtimestamp(w["resetsAt"], timezone.utc).isoformat(), name)
-               for name, w in (("5-hour", limits["primary"]), ("weekly", limits["secondary"]))]
+    """The Codex window with the least quota left decides Sol's verdict."""
+    names = {300: "5-hour", 10080: "weekly", None: "unknown"}
+    windows = []
+    for window in (limits.get("primary"), limits.get("secondary")):
+        if window is None:
+            continue
+        minutes = window.get("windowDurationMins")
+        resets = datetime.fromtimestamp(window["resetsAt"], timezone.utc).isoformat()
+        windows.append((100 - window["usedPercent"], resets, names.get(minutes, f"{minutes}-min")))
+    if not windows:
+        raise RuntimeError("codex returned no rate limit windows")
     return min(windows)
 
 
@@ -69,11 +78,23 @@ def agy():
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--test"]:
-        assert [verdict(x) for x in (100, 25, 24, 20, 19, 0)] == ["ok", "ok", "small", "small", "skip", "skip"]
+        assert [verdict(x) for x in (100, 14, 13, 7, 6, 0)] == ["ok", "ok", "small", "small", "skip", "skip"]
         assert [verdict(x, floor=False) for x in (5, 1, 0)] == ["ok", "ok", "skip"]
-        light, heavy = {"usedPercent": 10, "resetsAt": 0}, {"usedPercent": 85, "resetsAt": 3600}
+        light = {"usedPercent": 10, "resetsAt": 0, "windowDurationMins": 300}
+        heavy = {"usedPercent": 85, "resetsAt": 3600, "windowDurationMins": 10080}
+        assert tightest({"primary": dict(heavy, usedPercent=0), "secondary": None}) == (100, "1970-01-01T01:00:00+00:00", "weekly")
         assert tightest({"primary": light, "secondary": heavy}) == (15, "1970-01-01T01:00:00+00:00", "weekly")
-        assert tightest({"primary": heavy, "secondary": light})[2] == "5-hour"
+        assert tightest({"primary": heavy, "secondary": light})[2] == "weekly"
+        assert tightest({"primary": None, "secondary": light})[2] == "5-hour"
+        assert tightest({"primary": light}) == (90, "1970-01-01T00:00:00+00:00", "5-hour")
+        assert tightest({"primary": dict(light, windowDurationMins=60), "secondary": None})[2] == "60-min"
+        assert tightest({"primary": {"usedPercent": 10, "resetsAt": 0}})[2] == "unknown"
+        try:
+            tightest({"primary": None, "secondary": None})
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("accepted rate limits without a window")
         quota = ("Gemini Models Weekly Limit Remaining 46% 2026-12-13T02:39:29Z\n"
                  "Gemini Models Five Hour Limit Remaining 88% 2026-12-10T16:12:40Z\n")
         assert agy_tightest(quota) == (46, "2026-12-13T02:39:29Z (weekly)")
