@@ -75,51 +75,14 @@ agy -p "<question, then the lines of ~/.claude/skills/attack-round/prompts/agy.m
    - Set `--platform ios|android|both` for device work. This field affects stats only. Old `hosted-harness` rows still appear in stats.
 2. Run `perf.py route --type <type> --complexity <#.#>`. Apply the Sol quota rule before dispatching a Sol tier.
 3. Use the shell command under [Sol tiers](#sol-tiers) for Sol. Use the Agent tool for Claude. Override the routed tier only for a reason the log cannot see. Record that reason in the row's note. Set an attempt limit for device runs.
-4. **Owner default for every PR review**: spawn `merge-reviewer` on the open PR, whatever `route` returns, even at c5. It runs the current Opus model at high effort; record the row with `--model opus --effort high`, type `review`, and start its note with `owner-default review:`. The review gate accepts only this agent, and one fixed reviewer makes the review rows a measure of that reviewer.
+4. **Owner default for every PR review**: spawn `merge-reviewer` on the open PR, whatever `route` returns. The review gate accepts only this agent. Score the PR's complexity at its first round and keep that score for every round. Pick the model by that score (owner, 2026-12-11):
+   - Below 3.0: pass `model: "sonnet"` and `effort: "high"` to the Agent tool. Record the row with `--model sonnet --effort high`.
+   - 3.0 and above: use the agent's own model, Opus at high effort. Record the row with `--model opus --effort high`.
+   - Record type `review`, and start the note with `owner-default review:`.
 
-### On the m1air, when the owner asks (owner, 2026-12-07)
+### On the m1air, when the owner asks
 
-When the owner asks to use the m1 or m1air, run Claude workers there as Herdr sessions in place of Agent-tool subagents (tested 2026-12-07). Before each dispatch, `hc server status` must exit 0.
-
-- Check that `hc exec --on m1air 'command -v claude node'` prints both paths. If one is missing, check `hc exec --on m1air 'hc server status'`. If it shows `"live":0`, restart Herdr with `ssh m1air 'zsh -lc "hc server stop; hc server start"'` to restore its login PATH. If there are live terminals, tell the owner. A restart ends those sessions.
-- For Sol, `ssh m1air 'zsh -lc "command -v codex"'` must print a path. The Sol command uses this shell.
-- Paths there start with `/Users/Juan`; the SKC clone is `/Users/Juan/Projects/source`. Make the worktree there with `hc exec --on m1air '<git command>'`.
-- Start: `hc run --bg --no-notify --no-parent --on m1air --name <worker> --cwd <worktree> claude --model <sonnet|opus> --effort <effort>`. Address the worker as `m1air/<worker>`. A terminal here cannot parent an m1air worker, and `hc wait --children` does not reach the m1air.
-- `hc wait m1air/<worker> --timeout 60` until it is `idle`. Close a start dialog with `hc keys m1air/<worker> esc`. Before each later `hc send`, `hc read m1air/<worker>`: a menu can stay open after a turn while it reports `done`.
-- `hc send m1air/<worker> "<task>"`, the brief ending with "Write your final report to /Users/Juan/Projects/worker-replies/<worker>.md." Make the folder with `hc exec --on m1air 'mkdir -p /Users/Juan/Projects/worker-replies'`.
-- Wait with `hc wait m1air/<worker> --timeout 540` in a foreground Bash call with the Bash `timeout` set to 600000, repeated while it is `working`. `blocked`: `hc read m1air/<worker>` and answer the dialog. Approve a command only when the task needs it and it stays in the worktree.
-- Read the reply with `hc file read --on m1air <path>`. At the end, `hc kill m1air/<worker>` and `hc rm m1air/<worker>`.
-- For Sol, follow these steps.
-  1. Write the brief to a file here. Copy it to the m1air with `scp <brief file> m1air:/Volumes/ExternalSSD/claude-work/<worker>-brief.md`.
-  2. Start this Bash call here in the background. With `-tt`, stopping the call here also stops the run on the m1air.
-
-     ```bash
-     ssh -tt m1air "zsh -lc 'test -s /Volumes/ExternalSSD/claude-work/<worker>-brief.md && cd <worktree> && ~/.claude/skills/worker-routing/run-external.sh /Volumes/ExternalSSD/claude-work/<worker>.log 30 codex exec -m gpt-6.2-sol -c model_reasoning_effort=<effort> --sandbox workspace-write -c sandbox_workspace_write.network_access=true -C <worktree> --json -- \"\$(cat /Volumes/ExternalSSD/claude-work/<worker>-brief.md)\"'"
-     ```
-
-  3. When the call ends, read the last `agent_message` with `ssh m1air 'tail -5 /Volumes/ExternalSSD/claude-work/<worker>.log'`. Use this log and the [Sol tiers](#sol-tiers) rule to get Sol ktok.
-- PR reviews stay here as `merge-reviewer` (rule 4).
-- Bring the code back: push the worker's branch from the m1air with `hc exec --on m1air 'git -C <worktree> push -u origin <branch>'`, then fetch it here and check it as usual.
-- For Claude workers on the m1air, say in the note that ktok is unknown. Get Sol ktok from its log.
-
-## Shadow runs (owner, 2026-12-05)
-
-Every routed worker task gets three shadows: the same brief, run at the same time, so the log learns where each is strong. All three run through OpenCode Go (tested 2026-12-05):
-
-| Shadow | `-m` | `--model` in the row |
-|---|---|---|
-| DeepSeek V4.1 Flash | `opencode-go/deepseek-v4.1-flash#high` | `deepseek` |
-| Kimi K3.1 Pro | `opencode-go/kimi-k3.1-pro#high` | `kimi` |
-| GLM 5.4 | `opencode-go/glm-5.4#high` | `glm` |
-
-- Skip the shadows for merges, device runs and harness fixes (they write to shared `.git`, devices or caches) and for PR reviews (the review gate reads only `merge-reviewer`).
-- Ping each first: `opencode run -m '<-m>' --format json "Run the shell command echo pong and reply with just its output" < /dev/null` must end with a text part `pong`. A failed ping or a rate-limit error skips that shadow; record nothing.
-- Start each with the routed worker, in its own worktree, in the background, from inside that worktree (`opencode run` has no folder flag): `cd <worktree> && run-external.sh <log> 0 opencode run -m '<-m>' --format json "<task>"`. Use the routed worker's brief word for word, with "Do not commit."
-- Time cap: 1.2 × the routed worker's wall-clock time, all counted from the shared start. When the routed worker ends, stop each shadow still running at that mark (kill its `run-external.sh`) and record it `fail` with a note that it hit the cap.
-- Never wait for a shadow before you act on the routed worker's result, except to judge them side by side within the cap.
-- Judge all with the same checks (the tests, the diff, the review). Keep the routed worker's result. Take a shadow's only when it passes the same checks and is clearly better; then its rework charges to its own row.
-- Record each shadow's row as in Recording, after the routed worker's row: `--model <from the table> --effort high`, the same `--type`, `--complexity` and `--task` with ` [shadow <its model>]` added, such as ` [shadow glm]`, `--ktok` the sum of every `step_finish` event's `tokens` (input, output and reasoning) in thousands, `--wall-min` its own time, and a note that starts `shadow vs <routed tier>: <better|equal|worse>,` then one line on what it did well or badly. `route` never picks a shadow model, so these rows do not move routing.
-- Read where each stands with `perf.py stats --type <type>` and the `shadow vs` notes. Bring the owner a plan once a shadow model has 10 rows of one type.
+When the owner asks to use the m1 or m1air, follow [m1air.md](m1air.md).
 
 ## Escalation
 

@@ -24,7 +24,7 @@ The log has one JSON line per worker, per rework and per attacker round, and is 
 git clone https://github.com/Juan23/shipmaster ~/Projects/shipmaster
 mkdir -p ~/.claude/skills/worker-routing ~/.claude/agents
 ln -sfn ~/Projects/shipmaster/skills/attack-round ~/.claude/skills/attack-round
-ln -sf ~/Projects/shipmaster/skills/worker-routing/{SKILL.md,perf.py,run-external.sh,usage.py} ~/.claude/skills/worker-routing/
+ln -sf ~/Projects/shipmaster/skills/worker-routing/{SKILL.md,m1air.md,perf.py,run-external.sh,usage.py} ~/.claude/skills/worker-routing/
 ln -sf ~/Projects/shipmaster/agents/*.md ~/.claude/agents/
 touch ~/.claude/skills/worker-routing/agent-performance-log.jsonl
 ```
