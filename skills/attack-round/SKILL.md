@@ -19,6 +19,7 @@ Neon (agy, `gemini-4-neon-high`) attacks every code PR round when available. Bef
 
 1. If agy is `ok`, run the script with its default. It pings agy and reviews with agy alone if the ping passes.
 2. If agy is `skip` or the script reports agy as `skipped`, `failed` or `timeout`, use a fallback.
+   - Use a new `--out` folder for each fallback, such as `"$SCRATCH/attack-round-fallback"`. This keeps the first attacker's `*.err` file.
    - If Sol built the change, use a fresh Claude agent. See [Run: Claude](#run-claude).
    - If Claude built the change and Sol is `ok`, run with `--only codex`.
    - If Claude built the change and Sol is `small` or `skip`, use a fresh Claude agent.
@@ -63,7 +64,7 @@ After triage, add one `perf.py attack` row per attacker that ran (worker-routing
 
 - Use `neon-high`, `sol-medium`, or the Claude tier for `--attacker`.
 - Count all reported findings in `found`. Count those that pass triage in `real`. Count real findings in `unique` if they appear only in this attacker's report for the round. Check the merge-reviewer's report too.
-- Use the exact task of the PR round for `--task`. A skipped or failed attacker gets no row.
+- Use the exact task of the PR round for `--task`. Omit the row for an attacker with status `skipped`, `failed` or `timeout`.
 
 ## Why it stays
 

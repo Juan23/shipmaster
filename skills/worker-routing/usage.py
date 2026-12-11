@@ -20,7 +20,7 @@ def verdict(left, floor=True):
 
 def tightest(limits):
     """The Codex window with the least quota left decides Sol's verdict."""
-    names = {300: "5-hour", 10080: "weekly"}
+    names = {300: "5-hour", 10080: "weekly", None: "unknown"}
     windows = []
     for window in (limits.get("primary"), limits.get("secondary")):
         if window is None:
@@ -88,6 +88,7 @@ if __name__ == "__main__":
         assert tightest({"primary": None, "secondary": light})[2] == "5-hour"
         assert tightest({"primary": light}) == (90, "1970-01-01T00:00:00+00:00", "5-hour")
         assert tightest({"primary": dict(light, windowDurationMins=60), "secondary": None})[2] == "60-min"
+        assert tightest({"primary": {"usedPercent": 10, "resetsAt": 0}})[2] == "unknown"
         try:
             tightest({"primary": None, "secondary": None})
         except RuntimeError:
