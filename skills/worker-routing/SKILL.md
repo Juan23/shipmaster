@@ -12,7 +12,7 @@ Tool: `python3 ~/.claude/skills/worker-routing/perf.py` — `route` before a dis
 - Sol is the main worker.
 - Claude orchestrates, reviews, and builds front-end designs (`--type frontend`).
 - Claude handles merges, device runs, and harness fixes. Tests on 2026-12-03 showed that Sol's workspace-write sandbox blocks writes to `.git`, `~/.gradle`, and `~/.maestro`.
-- Neon attacks code PR rounds. When Neon fails, a fresh Sol attacks. See the [attack-round skill](../attack-round/SKILL.md).
+- Neon attacks code PR rounds. When Neon cannot run, a fresh Sol attacks, and Claude only when Sol cannot. See the [attack-round skill](../attack-round/SKILL.md).
 
 ## Tiers
 
