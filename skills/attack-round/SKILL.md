@@ -20,10 +20,10 @@ Neon (agy, `gemini-4-neon-high`) attacks every code PR round when available. Bef
 1. If agy is `ok`, run the script with its default. It pings agy and reviews with agy alone if the ping passes.
 2. If agy is `skip` or the script reports agy as `skipped`, `failed` or `timeout`, use a fallback.
    - Use a new `--out` folder for each fallback, such as `"$SCRATCH/attack-round-fallback"`. This keeps the first attacker's `*.err` file.
-   - If Sol built the change, use a fresh Claude agent. See [Run: Claude](#run-claude).
-   - If Claude built the change and Sol is `ok`, run with `--only codex`.
-   - If Claude built the change and Sol is `small` or `skip`, use a fresh Claude agent.
+   - If Sol is `ok` or `small`, run with `--only codex`: a fresh Sol attacks, whoever built the change (owner, 2026-12-11).
+   - If Sol is `skip`, use a fresh Claude agent. See [Run: Claude](#run-claude).
 3. If the Codex fallback is `skipped`, `failed` or `timeout`, use a fresh Claude agent.
+4. A failed or timed-out Neon is a fault to fix, not a routine fallback: read its `*.err` and fix the cause, such as a missing `permissions.allow` entry in `~/.gemini/antigravity-cli/settings.json`.
 
 ## Run: agy or Codex
 
