@@ -45,13 +45,26 @@ def sol():
     raise RuntimeError("codex app-server gave no rate limits")
 
 
+def agy_tightest(out):
+    """The Gemini window (five-hour or weekly) with the least left, as (percent left, "reset (window)").
+    Both lines must be readable: a missing or unreadable one must not pass as ok."""
+    seen = {}
+    for m in re.finditer(r"Gemini Models\s+(Five Hour|Weekly) Limit Remaining[ \t]+(\S+)[ \t]+(\S+)", out):
+        pct = re.fullmatch(r"(\d+)%", m[2])
+        if not pct:
+            raise RuntimeError(f"agy /quota {m[1]} line is unreadable: {m[2]!r}")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?", m[3]):
+            raise RuntimeError(f"agy /quota {m[1]} reset is not a timestamp: {m[3]!r}")
+        seen[m[1]] = (int(pct[1]), f"{m[3]} ({'5-hour' if m[1] == 'Five Hour' else 'weekly'})")
+    if len(seen) < 2:
+        raise RuntimeError("agy /quota needs both the Gemini five-hour and weekly lines")
+    return min(seen.values())
+
+
 def agy():
     out = subprocess.run(["agy", "-p", "/quota", "--print-timeout", "60s"], stdin=subprocess.DEVNULL,
                          capture_output=True, text=True, timeout=90).stdout
-    m = re.search(r"Gemini Models\s+Five Hour Limit Remaining\s+(\d+)%\s+(\S+)", out)
-    if not m:
-        raise RuntimeError("agy /quota has no Gemini five-hour line")
-    return int(m[1]), m[2]
+    return agy_tightest(out)
 
 
 if __name__ == "__main__":
@@ -61,6 +74,24 @@ if __name__ == "__main__":
         light, heavy = {"usedPercent": 10, "resetsAt": 0}, {"usedPercent": 85, "resetsAt": 3600}
         assert tightest({"primary": light, "secondary": heavy}) == (15, "1970-01-01T01:00:00+00:00", "weekly")
         assert tightest({"primary": heavy, "secondary": light})[2] == "5-hour"
+        quota = ("Gemini Models Weekly Limit Remaining 46% 2026-12-13T02:39:29Z\n"
+                 "Gemini Models Five Hour Limit Remaining 88% 2026-12-10T16:12:40Z\n")
+        assert agy_tightest(quota) == (46, "2026-12-13T02:39:29Z (weekly)")
+        assert agy_tightest(quota.replace("46%", "99%"))[1].endswith("(5-hour)")
+        for broken in (quota.split("\n")[1],  # weekly line missing
+                       quota.replace("46%", "unavailable"),  # weekly line unreadable
+                       quota.replace("88%", "unavailable"),
+                       quota.replace(" 2026-12-13T02:39:29Z", ""),  # weekly reset missing
+                       quota.replace(" 2026-12-10T16:12:40Z", ""),  # five-hour reset missing
+                       quota.replace("2026-12-13T02:39:29Z", "unavailable"),  # reset is not a timestamp
+                       quota.replace("2026-12-13T02:39:29Z", "2026-invalid"),  # no full date
+                       quota.replace("2026-12-13T02:39:29Z", "2026-12-13garbage"),  # trailing text after the date
+                       ""):
+            try:
+                agy_tightest(broken)
+            except RuntimeError:
+                continue
+            raise AssertionError(f"read as ok: {broken!r}")
         sys.exit(print("ok"))
     for name, read, floor in (("sol", sol, True), ("agy", agy, False)):
         try:
