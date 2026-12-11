@@ -2,7 +2,7 @@
 
 Claude Code skills for routing workers from a performance log and reviewing changes. Claude orchestrates and reviews.
 
-- **attack-round** runs Codex and agy at the same time as read-only reviewers of the committed branch (20 minutes each at most) alongside Claude's `merge-reviewer`, whatever the builder. Claude builds every task.
+- **attack-round** runs agy (Neon) when available on each code PR round alongside Claude’s `merge-reviewer`, with a fallback reviewer when Neon is unavailable.
 - **worker-routing** picks a tier for each task and records worker outcomes.
 
 ## worker-routing
@@ -14,7 +14,7 @@ python3 ~/.claude/skills/worker-routing/perf.py route --type coding --complexity
 python3 ~/.claude/skills/worker-routing/perf.py stats
 ```
 
-Claude builds every task: routing climbs `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh`. Codex (Sol) and agy are kept for the attack round and short second opinions, because their plans are small. `perf.py attack` records each attacker's findings per round, and `stats` shows which finds more. PR reviews use `merge-reviewer`. See [worker-routing](skills/worker-routing/SKILL.md) for the full rules.
+Sol builds by default subject to its [quota rules](skills/worker-routing/SKILL.md#sol-quota), and Claude handles orchestration, reviews, front-end design, merges, device runs, and harness fixes.
 
 The log has one JSON line per worker, per rework and per attacker round, and is shared by every project on the machine: `~/.claude/skills/worker-routing/agent-performance-log.jsonl`. It never goes in this repo, and `.gitignore` blocks it if it ends up here.
 

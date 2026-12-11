@@ -1,17 +1,17 @@
 #!/bin/bash
-# Attack round: Codex (Sol) and agy (Hydrogen) review the committed branch at the same time, read-only,
+# Attack round: agy (Neon) by default, or Codex (Sol) with --only codex, reviews the committed branch read-only,
 # alongside the Claude merge-reviewer. Finishes within the ping limit plus the time limit, with whatever arrived.
 # Usage: attack-round.sh --base <ref> [--out <dir>] [--only codex|agy]
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CODEX_BIN="${CODEX_BIN:-codex}"
 AGY_BIN="${AGY_BIN:-agy}"
-AGY_MODEL=gemini-4-hydrogen-high
+AGY_MODEL=gemini-4-neon-high
 LIMIT="${ATTACK_LIMIT:-1200}"
 PING_LIMIT="${PING_LIMIT:-120}"
 TIMED_OUT=142 # exit status of a process killed by the perl alarm (128 + SIGALRM)
 
-BASE="" OUT="" ATTACKERS="codex agy"
+BASE="" OUT="" ATTACKERS="agy"
 while [ $# -gt 0 ]; do
   case "$1" in
     --base) BASE="$2"; shift 2;;
@@ -20,7 +20,7 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option: $1" >&2; exit 2;;
   esac
 done
-[ -n "$BASE" ] || { echo "usage: attack-round.sh --base <ref> [--out dir] [--only codex|agy]" >&2; exit 2; }
+[ -n "$BASE" ] || { echo "usage: attack-round.sh --base <ref> [--out <dir>] [--only codex|agy] (default: agy)" >&2; exit 2; }
 
 REPO="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "not in a git repository" >&2; exit 2; }
 git -C "$REPO" diff --quiet HEAD || { echo "commit your changes first: the round reviews a commit" >&2; exit 2; }

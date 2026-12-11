@@ -7,38 +7,73 @@ Every worker dispatch is a **routing** decision backed by the performance log, a
 
 Tool: `python3 ~/.claude/skills/worker-routing/perf.py` — `route` before a dispatch, `add` after it, `rework` when its output later needs another build or test cycle, `attack` after an attack round, `stats` only when the user asks for statistics. The log is shared by every project (`~/.claude/skills/worker-routing/agent-performance-log.jsonl`), append-only, and owned by the tool: one `route` call and one `add` call per worker, one `rework` call per defect found later, one `attack` call per attacker per round, nothing else touches the file.
 
-## Claude builds; Codex and agy review (owner, 2026-12-10)
+## Sol builds; Claude designs and reviews (owner, 2026-12-11)
 
-The Codex (Sol) and agy plans are small. Building uses many tokens (sol-medium averaged 2616k tokens a run; sonnet-high 90k, opus-medium 100k). So:
-
-- Claude builds every worker task. Every dispatch is routed here, on the Claude ladder.
-- Codex (Sol) and agy are kept for low-token checks by a different model: both attack every code pull request at the same time, whatever the builder (see the attack-round skill). They also give short second opinions on Claude's plans or diagnoses (Second opinions).
-- The `merge-reviewer` stays the final gate (rule 4).
-- The log tracks which attacker finds more (Recording, `attack` rows).
+- Sol is the main worker.
+- Claude orchestrates, reviews, and builds front-end designs (`--type frontend`).
+- Claude handles merges, device runs, and harness fixes. Tests on 2026-12-03 showed that Sol's workspace-write sandbox blocks writes to `.git`, `~/.gradle`, and `~/.maestro`.
+- Neon attacks code PR rounds. See the [attack-round skill](../attack-round/SKILL.md).
 
 ## Tiers
 
-Every worker task, whatever its type, routes on the Claude ladder: `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh`. Claude tiers run as Agent-tool subagents.
+| Work | Ladder | Rule |
+|---|---|---|
+| `review` | `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh` | Advance after the highest tier named in `--after`. Stop at `opus-xhigh`. |
+| `frontend` | `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh` | Skip the tiers named in `--after`. |
+| `merge`, `device-run`, `harness-fix` | `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh` | Skip the tiers named in `--after`. |
+| All other types | `sol-medium` → `sol-high` → `sol-xhigh` → `sonnet-high` → `opus-medium` → `opus-high` → `opus-xhigh` | Skip the tiers named in `--after`. |
 
-- `route` steps past a tier the log shows as weak when a later tier is available.
-- When every tier on a worker task's ladder has been tried, `route` prints `none`. Tell the owner.
-- Reviews keep one rule: `--after` advances to the next tier and stops at `opus-xhigh`. PR reviews use the merge-reviewer agent, not a tier (rule 4).
-- `route --after` accepts retired tiers and ignores them, so old commands work: `hydrogen-high`, `neon-medium`, `sol-medium`, `sol-high` and the older ones. `opus-low` counts as `sonnet-high`. Old rows stay in `stats`.
+- Run Sol tiers from the shell. Run Claude tiers as Agent tool subagents.
+- `route` skips weak tiers when a later tier is available.
+- Tell the owner if `route` prints `none` because all worker tiers were tried.
+- `route --after` accepts every live tier. It also accepts and ignores `hydrogen-high`, `neon-medium`, `haiku-high`, `haiku-medium`, `haiku-xhigh`, `sonnet-medium`, `deepseek-high`, and `hydrogen-medium`. It treats the retired `opus-low` as `sonnet-high`. Old rows stay in `stats`.
+
+## Sol quota
+
+Run `python3 ~/.claude/skills/worker-routing/usage.py` before each Sol dispatch.
+
+- `ok` (14% or more). Route as usual.
+- `small` (7% to below 14%). Use Sol only for tasks below complexity 2.5. For other tasks, route with `--after sol-medium sol-high sol-xhigh`.
+- `skip` (under 7% or unreadable). Route with `--after sol-medium sol-high sol-xhigh`.
+
+## Sol tiers
+
+Run the worker in its own worktree in the background.
+
+```bash
+~/.claude/skills/worker-routing/run-external.sh <log> 30 codex exec -m gpt-6.2-sol -c model_reasoning_effort=<medium|high|xhigh> --sandbox workspace-write -c sandbox_workspace_write.network_access=true -C <worktree> --json "<task>"
+```
+
+- Pass the full model name and the effort for the routed tier.
+- Put "Do not commit." in every brief. Sol's sandbox blocks writes to `.git`. The orchestrator commits.
+- Use `--sandbox read-only` for an `audit` task.
+- Check the diff yourself. Run the checks yourself to verify the worker's report.
+- Record no row for exit 143 if the last log line is `run-external: stopped by signal`. This means someone stopped the worker.
+- Exit 124 means no output for the stall time. Record `blocker: env` for a hung device or network, or `blocker: model` for a loop.
+- For Sol `ktok`, sum `input_tokens` and `output_tokens` over the log's `turn.completed` events. Divide by 1,000.
+- Record a sandbox refusal as `blocker: env`. Rerun once with the refused command banned in the brief.
 
 ## Second opinions
 
-For a short check of a Claude plan or diagnosis by another model. Run `python3 ~/.claude/skills/worker-routing/usage.py` first: ask Sol on `ok` or `small` (a second opinion is a small task), agy unless `skip`. Run from the repo checkout. Codex has a read-only sandbox; agy has none, so its prompt carries the no-write lines:
+Ask a model other than the builder to check a plan or diagnosis. Run `python3 ~/.claude/skills/worker-routing/usage.py` first. Ask Sol on `ok` or `small` for this short task. Use the verdict thresholds in `usage.py`. Ask agy on `ok`. Run from the repo checkout. Include the no-write lines in agy's prompt.
 
 ```bash
 codex exec -m gpt-6.2-sol -c model_reasoning_effort=medium --sandbox read-only --skip-git-repo-check --ephemeral -o <answer file> "<question>" < /dev/null
-agy -p "<question, then the lines of ~/.claude/skills/attack-round/prompts/agy.md>" --model gemini-4-hydrogen-high --mode accept-edits --print-timeout 0 --output-format text < /dev/null > <answer file>
+agy -p "<question, then the lines of ~/.claude/skills/attack-round/prompts/agy.md>" --model gemini-4-neon-high --mode accept-edits --print-timeout 0 --output-format text < /dev/null > <answer file>
 ```
 
 ## Dispatch
 
-1. Classify the task's **type** (`audit`, `merge`, `cleanup`, `coding`, `bug-diagnosis`, `harness-build`, `device-run`, `harness-fix`, `review`) and score **complexity** 1.0–5.0, one decimal place (1 = mechanical, 3 = one ticket, 5 = multi-platform harness with unknown root cause). Hold both for the row. `audit` finds facts (research, read-only checks); `design` compares ways to build something and reports options with trade-offs, such as a gremlins design scout. Hosted-harness work splits three ways: `harness-build` writes or changes runner, fixture, or checkpoint code; `device-run` executes a packaged iOS/Android run and reports; `harness-fix` diagnoses a failed run, patches, and reruns. Set `--platform ios|android|both` on any task that touches a device (default `none`); it is recorded for stats and does not change routing. Old rows keep the retired type `hosted-harness`; it shows in stats but `route` and `add` reject it.
-2. `perf.py route --type <type> --complexity <#.#>`. For worker tasks, `--after` skips any named tier. For reviews, `--after` advances to the next tier and stops at `opus-xhigh`. The router also steps past **weak** tiers when a later tier is available.
-3. Run the worker with the Agent tool at the routed tier. Override the routed tier only for a reason the log can't see. Record that reason in the row's note. Give the worker an attempt cap for device runs.
+1. Classify the task as `audit`, `design`, `frontend`, `merge`, `cleanup`, `coding`, `bug-diagnosis`, `harness-build`, `device-run`, `harness-fix`, or `review`. Score its complexity from 1.0 to 5.0 with one decimal place. Use 1 for mechanical work, 3 for one ticket, and 5 for a multi-platform harness with an unknown root cause. Keep the type and complexity for the row.
+   - Use `audit` to find facts with research or read-only checks.
+   - Use `design` to compare ways to build something and report the trade-offs.
+   - Use `frontend` for front-end design, layout, and visual UI work.
+   - Use `harness-build` to change runner, fixture, or checkpoint code.
+   - Use `device-run` to execute a packaged iOS or Android run and report the results.
+   - Use `harness-fix` to diagnose a failed run, fix it, and rerun it.
+   - Set `--platform ios|android|both` for device work. This field affects stats only. Old `hosted-harness` rows still appear in stats.
+2. Run `perf.py route --type <type> --complexity <#.#>`. Apply the Sol quota rule before dispatching a Sol tier.
+3. Use the shell command under [Sol tiers](#sol-tiers) for Sol. Use the Agent tool for Claude. Override the routed tier only for a reason the log cannot see. Record that reason in the row's note. Set an attempt limit for device runs.
 4. **Owner default for every PR review**: spawn `merge-reviewer` on the open PR, whatever `route` returns, even at c5. It runs the current Opus model at high effort; record the row with `--model opus --effort high`, type `review`, and start its note with `owner-default review:`. The review gate accepts only this agent, and one fixed reviewer makes the review rows a measure of that reviewer.
 
 ### On the m1air, when the owner asks (owner, 2026-12-07)
@@ -48,6 +83,7 @@ When the owner asks to use the m1 or m1air, run Claude workers there as Herdr se
 - Check: `hc exec --on m1air 'command -v claude node'` prints both paths. If one is missing, the m1air Herdr server lost its login PATH: when `hc exec --on m1air 'hc server status'` shows `"live":0`, restart it with `ssh m1air 'zsh -lc "hc server stop; hc server start"'`. With live terminals there, a restart would end them: tell the owner.
 - Paths there start with `/Users/Juan`; the SKC clone is `/Users/Juan/Projects/source`. Make the worktree there with `hc exec --on m1air '<git command>'`.
 - Start: `hc run --bg --no-notify --no-parent --on m1air --name <worker> --cwd <worktree> claude --model <sonnet|opus> --effort <effort>`. Address the worker as `m1air/<worker>`. A terminal here cannot parent an m1air worker, and `hc wait --children` does not reach the m1air.
+- Run the same Sol `codex exec` command as a Herdr session with `hc run ... --on m1air ... codex exec ...`.
 - `hc wait m1air/<worker> --timeout 60` until it is `idle`. Close a start dialog with `hc keys m1air/<worker> esc`. Before each later `hc send`, `hc read m1air/<worker>`: a menu can stay open after a turn while it reports `done`.
 - `hc send m1air/<worker> "<task>"`, the brief ending with "Write your final report to /Users/Juan/Projects/worker-replies/<worker>.md." Make the folder with `hc exec --on m1air 'mkdir -p /Users/Juan/Projects/worker-replies'`.
 - Wait with `hc wait m1air/<worker> --timeout 540` in a foreground Bash call with the Bash `timeout` set to 600000, repeated while it is `working`. `blocked`: `hc read m1air/<worker>` and answer the dialog. Approve a command only when the task needs it and it stays in the worktree.
@@ -99,11 +135,11 @@ Done when `add` reports the appended row.
 After each attack round's triage, add one row per attacker that ran:
 
 ```bash
-python3 ~/.claude/skills/worker-routing/perf.py attack --attacker sol-medium --task "<exact task of the PR round>" --found 3 --real 2 --unique 1 --ktok 120 --note "one line"
+python3 ~/.claude/skills/worker-routing/perf.py attack --attacker neon-high --task "<exact task of the PR round>" --found 3 --real 2 --unique 1 --ktok 120 --note "one line"
 ```
 
-- `--attacker`: `sol-medium`, `hydrogen-high`, or a Claude tier when a Claude agent attacked in its place.
-- `--found`: findings the attacker reported. `--real`: findings that survived triage. `--unique`: real findings that neither the other attacker nor the merge-reviewer reported in that round. The tool rejects counts unless `0 <= unique <= real <= found`.
+- For `--attacker`, use `neon-high`, `sol-medium`, or a Claude tier.
+- Count reported findings in `--found`. Count those that pass triage in `--real`. Count real findings in `--unique` if they appear only in this attacker's report for the round. Check the merge-reviewer's report too. The counts must meet `0 <= unique <= real <= found`.
 - `--task`: the exact task of the PR round, such as `PR #59 round 2`. `--ktok` when known.
 - Attack rows are not worker rows: `route`, the tier tables and `rework` never read them. `stats` prints them in an Attackers table (rounds, found, real, real%, unique, real per round).
 

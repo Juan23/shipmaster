@@ -15,7 +15,7 @@ TIER_NAME = {v: k for k, v in MODELS.items()}  # "gpt-6.2-sol" -> "sol": a model
 def tier_name(model):
     return TIER_NAME.get(model, model.split("-")[0])
 EFFORTS = ["low", "medium", "high", "xhigh", "max", "unknown"]
-TYPES = ["audit", "design", "merge", "cleanup", "coding", "bug-diagnosis", "harness-build", "device-run", "harness-fix", "review"]
+TYPES = ["audit", "design", "frontend", "merge", "cleanup", "coding", "bug-diagnosis", "harness-build", "device-run", "harness-fix", "review"]
 LEGACY_TYPES = ["hosted-harness"]  # pre-split rows; readable in stats, not accepted by add/route
 PLATFORMS = ["ios", "android", "both", "none"]
 OUTCOMES = ["pass", "partial", "fail"]
@@ -102,16 +102,17 @@ def stats(rows, a):
             print(f"  {t:34}{len(v):>7}{found:>7}{real:>6}{pct:>7}{sum(r['unique'] for r in v):>8}{real / len(v):>12.1f}")
 
 
-# Owner, 2026-12-10: Claude builds every worker task; Codex and agy attack pull requests.
+# Owner rule (2026-12-11): Sol builds by default, Claude designs and reviews, and Neon attacks.
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
 CLAUDE = ["sonnet-high"] + OPUS
-TIERS = CLAUDE
-CLAUDE_ONLY = ("review",)
-ATTACKERS = ["sol-medium", "hydrogen-high"] + CLAUDE
+TIERS = ["sol-medium", "sol-high", "sol-xhigh"] + CLAUDE
+# Merge, device and harness tasks need writes outside Sol's sandbox.
+CLAUDE_ONLY = ("review", "frontend", "merge", "device-run", "harness-fix")
+ATTACKERS = ["neon-high", "sol-medium"] + CLAUDE
 # Tiers no longer routed: `--after` accepts and ignores them, so old commands keep working. Their rows still show in stats.
 RETIRED = {"haiku-high": None, "haiku-medium": None, "haiku-xhigh": None, "sonnet-medium": None,
            "deepseek-high": None, "hydrogen-medium": None, "opus-low": "sonnet-high",
-           "hydrogen-high": None, "neon-medium": None, "sol-medium": None, "sol-high": None}
+           "hydrogen-high": None, "neon-medium": None}
 
 
 def row_tier(r):
@@ -120,7 +121,8 @@ def row_tier(r):
 
 def ladder_for(type_, tried):
     """Reviews climb the full ladder from the tried tier; worker tasks skip tried tiers."""
-    return CLAUDE.copy() if type_ in CLAUDE_ONLY else [x for x in CLAUDE if x not in tried]
+    ladder = CLAUDE if type_ in CLAUDE_ONLY else TIERS
+    return ladder if type_ == "review" else [x for x in ladder if x not in tried]
 
 
 def cx(s):
@@ -161,7 +163,7 @@ def route(rows, a):
     score = {t: sum(val(r) for r in v) / len(v) for t, v in ev.items()}
     weak = [i for i, t in enumerate(ladder) if len(ev[t]) >= 2 and score[t] < 0.5]
     i, why = 0, [f"cheapest {ladder[0]}"]
-    if a.type in CLAUDE_ONLY:
+    if a.type == "review":
         for after in tried:
             if after in ladder:
                 i = max(i, min(ladder.index(after) + 1, len(ladder) - 1))
