@@ -20,10 +20,12 @@ Neon (agy, `gemini-4-neon-high`) attacks every code PR round when available. Bef
 1. If agy is `ok`, run the script with its default. It pings agy and reviews with agy alone if the ping passes.
 2. If agy is `skip` or the script reports agy as `skipped`, `failed` or `timeout`, use a fallback.
    - Use a new `--out` folder for each fallback, such as `"$SCRATCH/attack-round-fallback"`. This keeps the first attacker's `*.err` file.
-   - If Sol built the change, use a fresh Claude agent. See [Run: Claude](#run-claude).
-   - If Claude built the change and Sol is `ok`, run with `--only codex`.
-   - If Claude built the change and Sol is `small` or `skip`, use a fresh Claude agent.
+   - If Sol is `ok`, run with `--only codex`. A fresh Sol attacks, whoever built the change.
+   - If Sol is `small` and the change is below complexity 2.5, run with `--only codex`.
+   - Otherwise, use a fresh Claude agent. See [Run: Claude](#run-claude).
 3. If the Codex fallback is `skipped`, `failed` or `timeout`, use a fresh Claude agent.
+
+When agy is `skipped`, `failed` or `timeout`, also tell the owner its status line and the path to its `*.err` file. Neon must be fixed so it can attack again. Only the owner adds a command to agy's `permissions.allow` list.
 
 ## Run: agy or Codex
 
@@ -43,7 +45,7 @@ Run this in the background from the branch's checkout. Allow up to two minutes f
 - The default limit is 20 minutes for the review (`ATTACK_LIMIT` in seconds) and two minutes for the ping (`PING_LIMIT`). At the limit, the script stops the attacker and its child processes.
 - The `--out` folder holds `findings.md` with one status line (`done`, `timeout`, `failed` or `skipped`) and a section for the answer if present.
 - An answer that ends with `ATTACK DONE` is `done`. If that line is missing, the script reports `failed` and keeps the answer in `<attacker>.md`.
-- For `skipped`, `failed` or `timeout`, use the fallback under Who attacks. For `timeout`, also give the owner the status line and the path to its `*.err` file. Continue the merge-reviewer round.
+- For `skipped`, `failed` or `timeout`, use the fallback under Who attacks and tell the owner, as that section says. Continue the merge-reviewer round.
 - agy runs only commands on `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`, and one refusal ends its run with no output. Its prompt (`prompts/agy.md`) bans the command shapes its safety check refuses: `find -exec`, the words pkill, killall and kill, commands in parentheses, inline scripts. Its allow-list line (git, rg, grep, sed, cat, head, tail, ls, wc by name; no bash, sh or the code under review) is one of them. Keep all those lines when you change the prompt.
 
 ## Run: Claude
