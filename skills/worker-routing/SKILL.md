@@ -41,10 +41,11 @@ Run `python3 ~/.claude/skills/worker-routing/usage.py` before each Sol dispatch.
 Run the worker in its own worktree in the background.
 
 ```bash
-~/.claude/skills/worker-routing/run-external.sh <log> 30 codex exec -m gpt-6.2-sol -c model_reasoning_effort=<medium|high|xhigh> --sandbox workspace-write -c sandbox_workspace_write.network_access=true -C <worktree> --json "<task>"
+~/.claude/skills/worker-routing/run-external.sh <log> 30 codex exec -m gpt-6.2-sol -c model_reasoning_effort=<medium|high|xhigh> --sandbox workspace-write -c sandbox_workspace_write.network_access=true -C <worktree> --json -- "<task>"
 ```
 
 - Pass the full model name and the effort for the routed tier.
+- Keep `--` before the brief: `codex exec` reads a brief that starts with `-` as an option.
 - Put "Do not commit." in every brief. Sol's sandbox blocks writes to `.git`. The orchestrator commits.
 - Use `--sandbox read-only` for an `audit` task.
 - Check the diff yourself. Run the checks yourself to verify the worker's report.
@@ -58,7 +59,7 @@ Run the worker in its own worktree in the background.
 Ask a model other than the builder to check a plan or diagnosis. Run `python3 ~/.claude/skills/worker-routing/usage.py` first. Ask Sol on `ok` or `small` for this short task. Use the verdict thresholds in `usage.py`. Ask agy on `ok`. Run from the repo checkout. Include the no-write lines in agy's prompt.
 
 ```bash
-codex exec -m gpt-6.2-sol -c model_reasoning_effort=medium --sandbox read-only --skip-git-repo-check --ephemeral -o <answer file> "<question>" < /dev/null
+codex exec -m gpt-6.2-sol -c model_reasoning_effort=medium --sandbox read-only --skip-git-repo-check --ephemeral -o <answer file> -- "<question>" < /dev/null
 agy -p "<question, then the lines of ~/.claude/skills/attack-round/prompts/agy.md>" --model gemini-4-neon-high --mode accept-edits --print-timeout 0 --output-format text < /dev/null > <answer file>
 ```
 
@@ -93,7 +94,7 @@ When the owner asks to use the m1 or m1air, run Claude workers there as Herdr se
   2. Start this Bash call here in the background. With `-tt`, stopping the call here also stops the run on the m1air.
 
      ```bash
-     ssh -tt m1air "zsh -lc 'cd <worktree> && ~/.claude/skills/worker-routing/run-external.sh /Volumes/ExternalSSD/claude-work/<worker>.log 30 codex exec -m gpt-6.2-sol -c model_reasoning_effort=<effort> --sandbox workspace-write -c sandbox_workspace_write.network_access=true -C <worktree> --json \"\$(cat /Volumes/ExternalSSD/claude-work/<worker>-brief.md)\"'"
+     ssh -tt m1air "zsh -lc 'test -s /Volumes/ExternalSSD/claude-work/<worker>-brief.md && cd <worktree> && ~/.claude/skills/worker-routing/run-external.sh /Volumes/ExternalSSD/claude-work/<worker>.log 30 codex exec -m gpt-6.2-sol -c model_reasoning_effort=<effort> --sandbox workspace-write -c sandbox_workspace_write.network_access=true -C <worktree> --json -- \"\$(cat /Volumes/ExternalSSD/claude-work/<worker>-brief.md)\"'"
      ```
 
   3. When the call ends, read the last `agent_message` with `ssh m1air 'tail -5 /Volumes/ExternalSSD/claude-work/<worker>.log'`. Use this log and the [Sol tiers](#sol-tiers) rule to get Sol ktok.
