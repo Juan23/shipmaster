@@ -26,26 +26,27 @@ def hc(*args):
 
 def session(name):
     result = hc("get", name)
-    return json.loads(result.stdout) if result.returncode == 0 else {"state": "finished"}
-
-
-def full_path(shown, screen):
-    """Herdr cuts a long path in its status, so take the whole path from the dialog on the screen."""
-    if not shown.endswith("…"):
-        return shown
-    dialog = re.findall(r"^ *Reason: Tool call (?:edit|write)_file requires confirmation *\n *(/.+?) +[+-]\d+(?: -\d+)? *$", screen, re.M)
-    return dialog[-1] if dialog and dialog[-1].startswith(shown[:-1]) else None
+    if result.returncode == 0:
+        return json.loads(result.stdout)
+    return {"state": "finished" if '"not_found"' in result.stdout + result.stderr else "unknown"}
 
 
 def may_approve(message, screen, checkout, report):
-    if message == "Approve UpdateSteps: tool:update_steps":
-        return True
-    edit = re.fullmatch(r"Approve Edit: \w+: (/.+)", message)
-    target = edit and full_path(edit[1], screen)
-    if not target:
+    """Judges the dialog that is on the screen now: the status can be old, and it cuts long paths."""
+    _, found, dialog = f"\n{screen}\n".rpartition("\nReason: ")
+    if not found:
         return False
-    path = pathlib.Path(target).resolve()
-    return path == report or (path.is_relative_to(checkout) and ".git" not in path.relative_to(checkout).parts)
+    if message == "Approve UpdateSteps: tool:update_steps":
+        return dialog.startswith("Tool call update_steps requires confirmation")
+    shown = re.fullmatch(r"Approve Edit: \w+: (/.+?)…?", message)
+    target = re.match(r"Tool call (?:edit|write)_file requires confirmation *\n *(/.+?) +[+-]\d+(?: -\d+)? *\n", dialog)
+    if not shown or not target or not target[1].startswith(shown[1]):
+        return False
+    path = pathlib.Path(target[1]).resolve()
+    if path == report:
+        return True
+    # macOS opens .GIT as .git.
+    return path.is_relative_to(checkout) and ".git" not in (part.lower() for part in path.relative_to(checkout).parts)
 
 
 def digest(path):
@@ -58,7 +59,7 @@ def failed(name, message):
 
 
 def launch(name, checkout, report, effort):
-    started = hc("run", "--bg", "--no-notify", "--no-parent", "--name", name, "--label", f"report={digest(report)}", "--cwd", str(checkout),
+    started = hc("run", "--bg", "--no-notify", "--no-parent", "--name", name, "--label", f"report={digest(report)}", "--label", "brief=pending", "--cwd", str(checkout),
                  "agy", "--model", f"gemini-4-neon-{effort}", "--mode", "accept-edits", "--sandbox")
     if started.returncode:
         sys.exit(f"run-neon: Herdr did not start Neon: {started.stderr or started.stdout}")
@@ -81,7 +82,10 @@ def send_brief(name, checkout, task):
             close(name)
             sys.exit("run-neon: Neon was not ready after 2 minutes")
         time.sleep(POLL)
-    sent = hc("send", name, task)
+    # Labelled before the send: a brief sent twice does more harm than one the orchestrator must send by hand.
+    sent = hc("label", name, "brief=sent")
+    if sent.returncode == 0:
+        sent = hc("send", name, task)
     if sent.returncode:
         close(name)
         sys.exit(f"run-neon: the brief was not sent: {sent.stderr or sent.stdout}")
@@ -93,27 +97,30 @@ def close(name):
 
 
 def watch(name, checkout, report):
-    seen, changed, idle, answered = None, time.time(), 0, None
+    seen, changed, idle, answered, refused = None, time.time(), 0, None, None
     while True:
         now = session(name)
         status = now.get("status") or {}
         state, message, screen = status.get("state"), status.get("msg") or "", hc("read", name).stdout
-        if now["state"] != "live":
+        if now["state"] == "finished":
             print("run-neon: the Neon session ended early")
             return 1
         if state == "error":
             return failed(name, message)
-        if state == "blocked" and not may_approve(message, screen, checkout, report):
-            print(f"run-neon: {name} asks: {message}\nRead it with `hc read {name}`, answer with `hc keys {name} ...`, then run the same command again.")
-            return 2
         # Herdr can report an answered request for a moment; a second Enter would accept the next one unread.
         if state == "blocked" and now["status_ms"] != answered:
-            if hc("keys", name, "enter").returncode:
-                print(f"run-neon: Herdr did not deliver the approval to {name}. Run the same command again.")
+            if may_approve(message, screen, checkout, report):
+                if hc("keys", name, "enter").returncode:
+                    print(f"run-neon: Herdr did not deliver the approval to {name}. Run the same command again.")
+                    return 2
+                answered = now["status_ms"]
+            elif refused == now["status_ms"]:
+                print(f"run-neon: {name} asks: {message}\nRead it with `hc read {name}`, answer with `hc keys {name} ...`, then run the same command again.")
                 return 2
-            answered = now["status_ms"]
+            else:
+                refused = now["status_ms"]  # the dialog may not be drawn yet, so look once more
         idle = idle + 1 if state in ("idle", "done") else 0
-        if idle and report.exists():
+        if idle and report.exists() and report.read_text().strip():
             print(report.read_text())
             close(name)
             return 0
@@ -146,14 +153,16 @@ def main():
     if current["state"] == "live" and (current.get("labels") or {}).get("report") != digest(report):
         print(f"run-neon: {name} is busy with another job in this checkout")
         return 2
+    if current["state"] == "unknown":
+        sys.exit("run-neon: Herdr does not answer")
     if current["state"] != "live":
         if report.exists():
             print(f"run-neon: {report} already exists, use a new report path")
             return 2
         launch(name, checkout, report, (sys.argv[4:] or ["medium"])[0])
-        current = {"turn": 0}
-    # Turn 0 means no brief was sent yet, also when an earlier runner stopped before it could send.
-    if current.get("turn") == 0 and (code := send_brief(name, checkout, task)):
+        current = {"labels": {"brief": "pending"}}
+    # Still pending on a rejoin: an earlier runner stopped before it could send.
+    if (current.get("labels") or {}).get("brief") == "pending" and (code := send_brief(name, checkout, task)):
         return code
     return watch(name, checkout, report)
 

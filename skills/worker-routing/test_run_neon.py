@@ -10,29 +10,33 @@ with open(home / "calls", "a") as calls:
     calls.write(json.dumps(sys.argv[1:]) + "\n")
 if sys.argv[1] == "run":
     args = sys.argv[2:]
-    (home / "turn").write_text("0")
     live.write_text(json.dumps(dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "--label")))
 elif sys.argv[1] == "get":
     if not live.exists():
-        sys.exit(1)
+        print(json.dumps({"error": {"kind": "not_found"}}))
+        sys.exit(3)
     steps = json.loads(script.read_text())
     step = steps[0]
     if len(steps) > 1:
         script.write_text(json.dumps(steps[1:]))
-    if step.pop("write-reply", False):
-        pathlib.Path(os.environ["FAKE_REPLY"]).write_text("tests pass")
-    print(json.dumps({"state": "live", "turn": int((home / "turn").read_text()), "labels": json.loads(live.read_text()), "status_ms": step.pop("ms", len(steps)), "status": step}))
-elif sys.argv[1] == "send":
-    (home / "turn").write_text("1")
+    if "write-reply" in step:
+        pathlib.Path(os.environ["FAKE_REPLY"]).write_text(step.pop("write-reply"))
+    if step.pop("no-answer", False):
+        sys.exit(1)
+    path = step.get("msg", "").partition("Approve Edit: Write: ")[2]
+    (home / "dialog").write_text(f"Reason: Tool call edit_file requires confirmation\n{path}  +5 -1\n" if path else "")
+    print(json.dumps({"state": "live", "turn": 0, "labels": json.loads(live.read_text()), "status_ms": step.pop("ms", len(steps)), "status": step}))
+elif sys.argv[1] == "label":
+    live.write_text(json.dumps({**json.loads(live.read_text()), **dict(a.split("=", 1) for a in sys.argv[3:])}))
 elif sys.argv[1] == "keys":
     sys.exit((home / "keys-fail").exists())
 elif sys.argv[1] == "read":
-    print((home / "screen").read_text())
+    print((home / "screen").read_text() or (home / "dialog").read_text())
 elif sys.argv[1] == "rm":
     live.unlink()
 '''
 IDLE, WORKING = {"state": "idle"}, {"state": "working"}
-DONE = {"state": "idle", "write-reply": True}
+DONE = {"state": "idle", "write-reply": "tests pass"}
 
 
 def blocked(msg):
@@ -79,7 +83,28 @@ class RunNeon(unittest.TestCase):
                 (self.home / "live").unlink(missing_ok=True)
                 self.reply.unlink(missing_ok=True)
                 (self.home / "screen").write_text(f"Reason: Tool call {dialog.format(path)}\n  1  + x\n")
-                self.assertEqual(self.run_neon(IDLE, cut, WORKING, DONE).returncode, code)
+                steps = (IDLE, cut) if code else (IDLE, cut, WORKING, DONE)
+                self.assertEqual(self.run_neon(*steps).returncode, code)
+
+    def test_an_old_request_does_not_approve_the_dialog_now_on_the_screen(self):
+        (self.home / "screen").write_text("Reason: High risk: shell command\nRequesting permission for:\n   git push\n")
+        for msg in (f"Approve Edit: Write: {self.checkout}/slug.py", "Approve UpdateSteps: tool:update_steps"):
+            with self.subTest(msg=msg):
+                (self.home / "live").unlink(missing_ok=True)
+                self.assertEqual(self.run_neon(IDLE, blocked(msg)).returncode, 2)
+                self.assertEqual(self.calls("keys"), [])
+
+    def test_the_step_list_is_approved(self):
+        (self.home / "screen").write_text("Reason: Tool call update_steps requires confirmation\ntool:update_steps\n")
+        self.assertEqual(self.run_neon(IDLE, blocked("Approve UpdateSteps: tool:update_steps"), WORKING, DONE).returncode, 0)
+
+    def test_one_missed_status_does_not_end_the_watch(self):
+        self.assertEqual(self.run_neon(IDLE, WORKING, {"no-answer": True}, WORKING, DONE).returncode, 0)
+
+    def test_an_empty_report_is_no_result(self):
+        result = self.run_neon(IDLE, WORKING, {"state": "idle", "write-reply": ""})
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(self.calls("rm"), [])
 
     def test_one_request_is_answered_once_so_the_next_one_is_read_first(self):
         stale = dict(blocked(f"Approve Edit: Write: {self.checkout}/slug.py"), ms=99)
@@ -90,11 +115,12 @@ class RunNeon(unittest.TestCase):
         (self.checkout / "link").symlink_to(self.home)
         for msg in (f"Approve Edit: Write: {self.home}/other.py", f"Approve Edit: Write: {self.checkout}/../other.py",
                     f"Approve Edit: Write: {self.checkout}/link/other.py", f"Approve Edit: Write: {self.checkout}-2/slug.py",
-                    f"Approve Edit: Write: {self.checkout}/.git/hooks/pre-commit", "Approve Bash: git push"):
+                    f"Approve Edit: Write: {self.checkout}/.git/hooks/pre-commit", f"Approve Edit: Write: {self.checkout}/.GIT/config",
+                    "Approve Bash: git push"):
             with self.subTest(msg=msg):
                 (self.home / "live").unlink(missing_ok=True)
                 (self.home / "calls").unlink(missing_ok=True)
-                result = self.run_neon(IDLE, blocked(msg), WORKING)
+                result = self.run_neon(IDLE, blocked(msg))
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn(msg, result.stdout)
                 self.assertEqual(self.calls("keys"), [])
@@ -146,7 +172,7 @@ class RunNeon(unittest.TestCase):
 
     def test_a_rerun_sends_the_brief_that_a_stopped_runner_did_not_send(self):
         self.run_neon(IDLE, blocked("Approve Bash: npm ci"))
-        (self.home / "turn").write_text("0")
+        (self.home / "live").write_text(json.dumps({**json.loads((self.home / "live").read_text()), "brief": "pending"}))
         (self.home / "calls").unlink()
         self.assertEqual(self.run_neon(IDLE, IDLE, WORKING, DONE).returncode, 0)
         self.assertEqual((len(self.calls("run")), len(self.calls("send"))), (0, 1))
