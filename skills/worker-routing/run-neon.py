@@ -52,14 +52,27 @@ def digest(path):
     return hashlib.sha1(str(path).encode()).hexdigest()[:12]
 
 
-def start(name, checkout, brief, report, effort):
-    task = brief.read_text() + RULES.format(report=report)
+def failed(name, message):
+    print(f"run-neon: {name} failed: {message}\nRead it with `hc read {name}`. To drop it, run `hc kill {name}` and `hc rm {name}`.")
+    return 2
+
+
+def launch(name, checkout, report, effort):
     started = hc("run", "--bg", "--no-notify", "--no-parent", "--name", name, "--label", f"report={digest(report)}", "--cwd", str(checkout),
                  "agy", "--model", f"gemini-4-neon-{effort}", "--mode", "accept-edits", "--sandbox")
     if started.returncode:
         sys.exit(f"run-neon: Herdr did not start Neon: {started.stderr or started.stdout}")
+
+
+def send_brief(name, checkout, task):
+    """Waits until Neon is ready, then sends the task. Returns an exit code when Neon failed to start."""
     deadline = time.time() + 120
-    while (session(name).get("status") or {}).get("state") != "idle":
+    while True:
+        status = session(name).get("status") or {}
+        if status.get("state") == "idle":
+            break
+        if status.get("state") == "error":
+            return failed(name, status.get("msg"))
         screen = hc("read", name).stdout
         if "Do you trust the contents of this project?" in screen and str(checkout) in screen:
             hc("keys", name, "enter")
@@ -89,14 +102,15 @@ def watch(name, checkout, report):
             print("run-neon: the Neon session ended early")
             return 1
         if state == "error":
-            print(f"run-neon: {name} failed: {message}\nRead it with `hc read {name}`. To drop it, run `hc kill {name}` and `hc rm {name}`.")
-            return 2
+            return failed(name, message)
         if state == "blocked" and not may_approve(message, screen, checkout, report):
             print(f"run-neon: {name} asks: {message}\nRead it with `hc read {name}`, answer with `hc keys {name} ...`, then run the same command again.")
             return 2
         # Herdr can report an answered request for a moment; a second Enter would accept the next one unread.
         if state == "blocked" and now["status_ms"] != answered:
-            hc("keys", name, "enter")
+            if hc("keys", name, "enter").returncode:
+                print(f"run-neon: Herdr did not deliver the approval to {name}. Run the same command again.")
+                return 2
             answered = now["status_ms"]
         idle = idle + 1 if state in ("idle", "done") else 0
         if idle and report.exists():
@@ -120,6 +134,7 @@ def main():
     if len(sys.argv) not in (4, 5) or sys.argv[4:] not in ([], ["medium"], ["high"]):
         sys.exit(__doc__)
     checkout, brief, report = (pathlib.Path(p).resolve() for p in sys.argv[1:4])
+    task = brief.read_text() + RULES.format(report=report)
     name = f"neon-{digest(checkout)}"
     lock = open(f"{report}.lock", "w")
     try:
@@ -135,7 +150,11 @@ def main():
         if report.exists():
             print(f"run-neon: {report} already exists, use a new report path")
             return 2
-        start(name, checkout, brief, report, (sys.argv[4:] or ["medium"])[0])
+        launch(name, checkout, report, (sys.argv[4:] or ["medium"])[0])
+        current = {"turn": 0}
+    # Turn 0 means no brief was sent yet, also when an earlier runner stopped before it could send.
+    if current.get("turn") == 0 and (code := send_brief(name, checkout, task)):
+        return code
     return watch(name, checkout, report)
 
 

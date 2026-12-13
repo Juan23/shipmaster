@@ -1,6 +1,6 @@
 ---
 name: attack-round
-description: Attack every code pull request round alongside merge-reviewer, with agy (Neon) when available or with Sol after a Neon build. Triage the findings, fix the real ones, and record who found them.
+description: Attack every code pull request round alongside merge-reviewer, with agy (Neon) when available or with another model after a Neon build. Triage the findings, fix the real ones, and record who found them.
 ---
 
 # Attack round
@@ -15,7 +15,7 @@ Start the attacker and merge-reviewer at the same time. Limit the attack to read
 
 ## Who attacks (owner, 2026-12-11)
 
-Codex orchestrators skip this skill. Claude runs worker-routing usage.py and perf.py route --orchestrator claude --type attack --complexity <score>. Exclude unavailable tiers using --after. Neon never attacks its own build: after a Neon build, pass `--after neon-medium neon-high`, then run the script with `--only codex`. Honor the enabled list on every attempt. Select Neon with --only agy, Sol medium with --only codex, or the routed Claude agent. On failure record the worker outcome, exclude that tier and reroute to a fresh worker with a new output directory. Report an unavailable round if no worker is eligible. Record each worker with perf.py add separately from the triage counts.
+Codex orchestrators skip this skill. Claude runs worker-routing usage.py and perf.py route --orchestrator claude --type attack --complexity <score>. Exclude unavailable tiers using --after. Neon never attacks its own build: after a Neon build, pass `--after neon-medium neon-high` and run the tier that route gives. Honor the enabled list on every attempt. Select Neon with --only agy, Sol medium with --only codex, or the routed Claude agent. On failure record the worker outcome, exclude that tier and reroute to a fresh worker with a new output directory. Report an unavailable round if no worker is eligible. Record each worker with perf.py add separately from the triage counts.
 
 When agy is `skipped`, `failed` or `timeout`, also tell the owner its status line and the path to its `*.err` file. Neon must be fixed so it can attack again. Only the owner adds a command to agy's `permissions.allow` list.
 

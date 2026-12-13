@@ -108,6 +108,12 @@ class Stats(unittest.TestCase):
             self.assertIn(title, out.getvalue())
 
 
+    def test_cost_per_pass_ignores_runs_with_unknown_usage(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            perf.stats([dict(row("sol", "medium"), ktok=100), dict(row("sol", "medium"), ktok=None)], SimpleNamespace(type=None))
+        self.assertEqual(next(l for l in out.getvalue().splitlines() if l.startswith("  sol-medium")).split()[7], "100")
+
     def test_attackers_table_sums_rows_per_attacker_and_ignores_type(self):
         rows = [attack_row("sol-medium", 3, 2, 1), attack_row("sol-medium", 2, 1, 0, task="PR 1 round 2"),
                 attack_row("hydrogen-high", 4, 4, 2)]

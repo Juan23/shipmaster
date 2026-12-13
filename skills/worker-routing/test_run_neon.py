@@ -10,6 +10,7 @@ with open(home / "calls", "a") as calls:
     calls.write(json.dumps(sys.argv[1:]) + "\n")
 if sys.argv[1] == "run":
     args = sys.argv[2:]
+    (home / "turn").write_text("0")
     live.write_text(json.dumps(dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "--label")))
 elif sys.argv[1] == "get":
     if not live.exists():
@@ -20,7 +21,11 @@ elif sys.argv[1] == "get":
         script.write_text(json.dumps(steps[1:]))
     if step.pop("write-reply", False):
         pathlib.Path(os.environ["FAKE_REPLY"]).write_text("tests pass")
-    print(json.dumps({"state": "live", "labels": json.loads(live.read_text()), "status_ms": step.pop("ms", len(steps)), "status": step}))
+    print(json.dumps({"state": "live", "turn": int((home / "turn").read_text()), "labels": json.loads(live.read_text()), "status_ms": step.pop("ms", len(steps)), "status": step}))
+elif sys.argv[1] == "send":
+    (home / "turn").write_text("1")
+elif sys.argv[1] == "keys":
+    sys.exit((home / "keys-fail").exists())
 elif sys.argv[1] == "read":
     print((home / "screen").read_text())
 elif sys.argv[1] == "rm":
@@ -130,9 +135,26 @@ class RunNeon(unittest.TestCase):
         self.assertNotIn("old report", result.stdout)
 
     def test_a_failed_worker_is_reported_at_once_and_kept_open(self):
-        result = self.run_neon(IDLE, {"state": "error", "msg": "quota exhausted"})
+        error = {"state": "error", "msg": "quota exhausted"}
+        for steps in ((IDLE, error), (error,)):
+            with self.subTest(steps=steps):
+                (self.home / "live").unlink(missing_ok=True)
+                result = self.run_neon(*steps)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("quota exhausted", result.stdout)
+                self.assertEqual(self.calls("rm"), [])
+
+    def test_a_rerun_sends_the_brief_that_a_stopped_runner_did_not_send(self):
+        self.run_neon(IDLE, blocked("Approve Bash: npm ci"))
+        (self.home / "turn").write_text("0")
+        (self.home / "calls").unlink()
+        self.assertEqual(self.run_neon(IDLE, IDLE, WORKING, DONE).returncode, 0)
+        self.assertEqual((len(self.calls("run")), len(self.calls("send"))), (0, 1))
+
+    def test_an_approval_that_did_not_arrive_is_reported(self):
+        (self.home / "keys-fail").touch()
+        result = self.run_neon(IDLE, blocked(f"Approve Edit: Write: {self.checkout}/slug.py"))
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn("quota exhausted", result.stdout)
         self.assertEqual(self.calls("rm"), [])
 
     def test_a_silent_worker_is_stopped(self):

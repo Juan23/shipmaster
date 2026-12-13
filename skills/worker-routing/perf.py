@@ -79,7 +79,8 @@ def stats(rows, a):
             c = collections.Counter(r["outcome"] for r in v)
             kt = [r["ktok"] for r in v if isinstance(r.get("ktok"), (int, float))]
             avg = sum(kt) / len(kt) if kt else 0
-            per = f"{sum(kt) / c['pass']:.0f}" if c["pass"] and kt else "-"
+            known_passes = sum(r["outcome"] == "pass" and isinstance(r.get("ktok"), (int, float)) for r in v)
+            per = f"{sum(kt) / known_passes:.0f}" if known_passes else "-"
             rw = sum(r["run_id"] in reworked for r in v)
             print(f"  {str(k):34}{len(v):>4}{c['pass']:>6}{c['partial']:>6}{c['fail']:>6}{100 * c['pass'] / len(v):>6.0f}%{avg:>7.0f}{per:>10}{100 * rw / len(v):>5.0f}%")
         print()
