@@ -3,7 +3,7 @@
 
 Usage: run-neon.py <checkout> <brief file> <report file> [medium|high]
 Approves edits inside the checkout, the report file and Neon's own step list. Any other request stays open for the orchestrator.
-Exit: 0 report printed and session closed; 1 session ended early; 2 needs the orchestrator, then run the same command again to rejoin;
+Exit: 0 report printed and session closed; 1 session ended early or Herdr did not answer; 2 needs the orchestrator, then run the same command again to rejoin;
 124 no progress for 30 minutes, session closed.
 """
 import fcntl, hashlib, json, os, pathlib, re, subprocess, sys, time
