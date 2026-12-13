@@ -3,10 +3,11 @@
 
 One log for every project, in this user-level skill folder: ~/.claude/skills/worker-routing/agent-performance-log.jsonl
 """
+import uuid, time, math
 import argparse, collections, json, os, sys
 from datetime import date
 
-MODELS = {"haiku": "haiku-5.5", "sonnet": "sonnet-5.5", "opus": "opus-5.5",
+MODELS = {"astra": "gpt-6.3-astra", "haiku": "haiku-5.5", "sonnet": "sonnet-5.5", "opus": "opus-5.5",
           "deepseek": "deepseek-v4.1-flash", "hydrogen": "hydrogen-gemini-4", "neon": "neon-gemini-4",
           "sol": "gpt-6.2-sol", "kimi": "kimi-k3.1-pro", "glm": "glm-5.4"}  # retired tiers and shadow models too, so their rows still show in stats
 TIER_NAME = {v: k for k, v in MODELS.items()}  # "gpt-6.2-sol" -> "sol": a model id's first word is not always its tier
@@ -15,14 +16,14 @@ TIER_NAME = {v: k for k, v in MODELS.items()}  # "gpt-6.2-sol" -> "sol": a model
 def tier_name(model):
     return TIER_NAME.get(model, model.split("-")[0])
 EFFORTS = ["low", "medium", "high", "xhigh", "max", "unknown"]
-TYPES = ["audit", "design", "frontend", "merge", "cleanup", "coding", "bug-diagnosis", "harness-build", "device-run", "harness-fix", "review"]
+TYPES = ["audit", "design", "frontend", "merge", "cleanup", "coding", "bug-diagnosis", "harness-build", "device-run", "harness-fix", "review", "pre-pr", "attack"]
 LEGACY_TYPES = ["hosted-harness"]  # pre-split rows; readable in stats, not accepted by add/route
 PLATFORMS = ["ios", "android", "both", "none"]
 OUTCOMES = ["pass", "partial", "fail"]
 BLOCKERS = ["none", "model", "env"]
-REWORK_ORDER = "kind date task tier type complexity cycles wall_min note".split()
+REWORK_ORDER = "kind run_id date task tier type complexity cycles wall_min note".split()
 ATTACK_ORDER = "kind date task attacker found real unique ktok note".split()
-ORDER = "date model effort type platform task complexity outcome blocker attempts interventions escalated_from escalated_to ktok wall_min note".split()
+ORDER = "run_id date model effort type platform task complexity outcome blocker attempts interventions escalated_from escalated_to ktok wall_min note".split()
 
 
 LOG_PATH = os.path.expanduser("~/.claude/skills/worker-routing/agent-performance-log.jsonl")
@@ -41,9 +42,20 @@ def load(p):
 
 
 def split(rows):
-    """Worker rows, plus the set of tasks a later rework row charged back to them."""
-    reworked = {r["task"] for r in rows if r.get("kind") == "rework"}
-    return [r for r in rows if r.get("kind") not in ("rework", "attack")], reworked
+    workers, latest, charges = [], {}, collections.defaultdict(list)
+    for i, r in enumerate(rows):
+        if r.get("kind") == "attack":
+            continue
+        if r.get("kind") == "rework":
+            # The legacy writer always charged the last preceding row for this task.
+            key = r.get("run_id") or latest.get(r["task"])
+            if key:
+                charges[key].append(r)
+        else:
+            key = r.get("run_id") or f"legacy-{i+1}"
+            workers.append(dict(r, run_id=key))
+            latest[r["task"]] = key
+    return workers, charges
 
 
 def stats(rows, a):
@@ -53,6 +65,7 @@ def stats(rows, a):
     if a.type:
         rows = [r for r in rows if r["type"] == a.type]
     clean = [r for r in rows if r.get("blocker") != "env"]
+    print(f"Timed: {sum((r.get('wall_min') or 0)>0 for r in rows)}/{len(rows)}")
     print(f"{len(rows)} rows ({len(clean)} non-env){' type=' + a.type if a.type else ''}\n")
 
     def table(title, key, src):
@@ -67,7 +80,7 @@ def stats(rows, a):
             kt = [r["ktok"] for r in v if isinstance(r.get("ktok"), (int, float))]
             avg = sum(kt) / len(kt) if kt else 0
             per = f"{sum(kt) / c['pass']:.0f}" if c["pass"] and kt else "-"
-            rw = sum(r["task"] in reworked for r in v)
+            rw = sum(r["run_id"] in reworked for r in v)
             print(f"  {str(k):34}{len(v):>4}{c['pass']:>6}{c['partial']:>6}{c['fail']:>6}{100 * c['pass'] / len(v):>6.0f}%{avg:>7.0f}{per:>10}{100 * rw / len(v):>5.0f}%")
         print()
 
@@ -102,27 +115,49 @@ def stats(rows, a):
             print(f"  {t:34}{len(v):>7}{found:>7}{real:>6}{pct:>7}{sum(r['unique'] for r in v):>8}{real / len(v):>12.1f}")
 
 
-# Owner rule (2026-12-11): Sol builds by default, Claude designs and reviews, and Neon attacks.
+# Owner rule (2026-12-13): spend the Neon quota first, then Codex. Claude designs, reviews and is the last resort.
+NEON = ["neon-medium", "neon-high"]
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
 CLAUDE = ["sonnet-high"] + OPUS
-TIERS = ["sol-medium", "sol-high", "sol-xhigh"] + CLAUDE
+SOL = ["sol-medium", "sol-high", "sol-xhigh"]
+ASTRA = ["astra-medium", "astra-high", "astra-xhigh"]
+TIERS = NEON + SOL + CLAUDE + ASTRA
 # Merges, device runs and harness fixes need writes outside Sol's sandbox.
-CLAUDE_ONLY = ("review", "frontend", "merge", "device-run", "harness-fix")
+CLAUDE_ONLY = ( "merge", "device-run", "harness-fix")
 ATTACKERS = ["neon-high", "sol-medium"] + CLAUDE
 # Tiers no longer routed: `--after` accepts and ignores them, so old commands keep working. Their rows still show in stats.
 RETIRED = {"haiku-high": None, "haiku-medium": None, "haiku-xhigh": None, "sonnet-medium": None,
            "deepseek-high": None, "hydrogen-medium": None, "opus-low": "sonnet-high",
-           "hydrogen-high": None, "neon-medium": None}
+           "hydrogen-high": None}
 
 
 def row_tier(r):
     return f"{tier_name(r['model'])}-{r['effort']}"
 
 
-def ladder_for(type_, tried):
-    """Reviews climb the full ladder from the tried tier; worker tasks skip tried tiers."""
-    ladder = CLAUDE if type_ in CLAUDE_ONLY else TIERS
-    return ladder if type_ == "review" else [x for x in ladder if x not in tried]
+def ladder_for(a, tried):
+    with open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "tiers.json")) as config:
+        enabled = set(json.load(config)["enabled"])
+    if enabled - set(TIERS):
+        sys.exit(f"unknown tiers: {enabled - set(TIERS)}")
+    if a.only:
+        enabled.intersection_update(a.only)
+    claude = a.orchestrator == "claude"
+    if a.type == "review":
+        ladder = ["sonnet-high" if a.complexity < 3 else "opus-medium"]
+    elif a.type == "pre-pr":
+        ladder = ["neon-high"] + SOL
+    elif a.type == "attack":
+        ladder = ATTACKERS if claude else []
+    elif a.type == "frontend":
+        ladder = CLAUDE if claude else ASTRA
+    elif a.type in CLAUDE_ONLY:
+        ladder = CLAUDE if claude else []
+    elif a.type == "design":
+        ladder = CLAUDE if claude else SOL
+    else:
+        ladder = NEON + SOL + (CLAUDE if claude else [])
+    return [x for x in ladder if x in enabled and x not in tried]
 
 
 def cx(s):
@@ -143,50 +178,88 @@ def bucket(r):
 
 
 def route(rows, a):
-    """Cheapest tier the evidence doesn't rule out. Evidence: same type, non-env, known effort,
+    """Choose by eligibility, quality and observed time per clean pass. Evidence: same type, non-env, known effort,
     complexity within 1.0. Score = (pass + partial/2) / n. With n >= 2, score < .5 is 'weak' and is stepped over. Weakness doesn't propagate down: escalated tasks are the
     hardest ones, so a strong tier's failures say little about a cheaper tier with its own record.
     A reworked row loses 0.5: a pass that needed another build/test cycle scores like a partial."""
     rows, reworked = split(rows)
     stalled = [tier(x) for x in a.after or []]
     tried = [RETIRED.get(x, x) for x in stalled]
-    ladder = ladder_for(a.type, tried)
+    ladder = ladder_for(a, tried)
     if not ladder:
-        print(f"route: none (every tier tried: {', '.join(stalled)}); tell the owner")
+        print(f"route: none (no eligible tier for {a.type} under {a.orchestrator})")
         return
     ev = collections.defaultdict(list)
     for r in rows:
         t = row_tier(r)
         if r["type"] == a.type and r.get("blocker") != "env" and t in ladder and abs((r.get("complexity") or 0) - a.complexity) <= 1.0:
             ev[t].append(r)
-    val = lambda r: max({"pass": 1, "partial": 0.5}.get(r["outcome"], 0) - 0.5 * (r["task"] in reworked), 0)
+    val = lambda r: max({"pass": 1, "partial": 0.5}.get(r["outcome"], 0) - 0.5 * (r["run_id"] in reworked), 0)
     score = {t: sum(val(r) for r in v) / len(v) for t, v in ev.items()}
     weak = [i for i, t in enumerate(ladder) if len(ev[t]) >= 2 and score[t] < 0.5]
-    i, why = 0, [f"cheapest {ladder[0]}"]
-    if a.type == "review":
-        for after in tried:
-            if after in ladder:
-                i = max(i, min(ladder.index(after) + 1, len(ladder) - 1))
+    i, why = 0, [f"default {ladder[0]}"]
     if stalled:
         why.append(f"after {', '.join(stalled)} stalled")
     while i in weak and i < len(ladder) - 1:
         why.append(f"skipped {ladder[i]}: weak")
         i += 1
+    # Compare observed minutes per clean success only with sufficient timing coverage.
+    costs = {}
+    for idx,t in enumerate(ladder):
+        recent = ev[t][-30:]
+        timed = [r for r in recent if (r.get("wall_min") or 0) > 0]
+        if idx in weak or len(timed) < 5 or 2*len(timed) < len(recent):
+            continue
+        minutes = sum(r["wall_min"] + sum(c.get("wall_min") or 0 for c in reworked.get(r["run_id"], [])) for r in timed)
+        accepted = sum(r["outcome"]=="pass" and r["run_id"] not in reworked for r in timed)
+        costs[idx] = minutes/accepted if accepted else math.inf
+    if i in costs and a.type not in ("review", "pre-pr", "frontend", "attack"):
+        # A faster model of another quota pool must not jump the owner's pool order.
+        pool = next(p for p in (NEON, SOL, CLAUDE) if ladder[i] in p)
+        i = min((x for x in costs if ladder[x] in pool), key=costs.get)
+        why.append(f"estimated {costs[i]:.1f} min/clean pass")
     print(f"route: {ladder[i]} ({'; '.join(why)})")
+    print(f"  started-at: {time.time():.3f}")
     print("  ladder: " + " > ".join(ladder))
     for t in ladder:
         if ev[t]:
             c = collections.Counter(r["outcome"] for r in ev[t])
             kt = [r["ktok"] for r in ev[t] if isinstance(r.get("ktok"), (int, float))]
-            rw = sum(r["task"] in reworked for r in ev[t])
+            rw = sum(r["run_id"] in reworked for r in ev[t])
             print(f"  {t}: {c['pass']}/{c['partial']}/{c['fail']} p/pt/f, {rw} reworked, score {score[t]:.2f}, avg {sum(kt) / max(len(kt), 1):.0f}k")
 
 
 def add(rows, a, p):
-    model = MODELS.get(a.model.split("-")[0])
+    tokens = {}
+    if getattr(a,"events",None):
+        duration = a.events + ".seconds"
+        if a.wall_min is None and os.path.isfile(duration) and os.path.getmtime(duration) >= os.path.getmtime(a.events):
+            with open(duration) as elapsed:
+                a.wall_min = float(elapsed.read()) / 60
+        totals = collections.Counter()
+        with open(a.events) as stream:
+            for line in stream:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event,dict) and event.get("type") == "turn.completed":
+                    totals.update(event.get("usage") or {})
+        if "input_tokens" in totals and "output_tokens" in totals:
+            tokens["output_tokens"] = totals["output_tokens"]
+            if "cached_input_tokens" in totals:
+                tokens["cached_input"] = totals["cached_input_tokens"]
+                tokens["uncached_input"] = totals["input_tokens"] - totals["cached_input_tokens"]
+            a.ktok = round((totals["input_tokens"] + totals["output_tokens"])/1000)
+    if getattr(a,"started_at",None) is not None and a.wall_min is None:
+        a.wall_min = (time.time()-a.started_at)/60
+    if a.wall_min is not None and (not math.isfinite(a.wall_min) or a.wall_min < 0):
+        sys.exit("invalid duration")
+    model = MODELS.get(tier_name(a.model))
     if not model:
         sys.exit(f"model must be one of {list(MODELS)}")
     r = {
+        "run_id": uuid.uuid4().hex,
         "date": a.date or date.today().isoformat(),
         "model": model,
         "effort": a.effort,
@@ -205,18 +278,22 @@ def add(rows, a, p):
         "note": a.note,
     }
     with open(p, "a") as f:
-        f.write(json.dumps({k: r[k] for k in ORDER}) + "\n")
-    print(f"appended row {len(rows) + 1} to {p}")
+        f.write(json.dumps({**{k: r[k] for k in ORDER}, **tokens}) + "\n")
+    print(f"appended row {len(rows) + 1} to {p} run-id={r['run_id']}")
 
 
 def rework(rows, a, p):
-    """Charge a defect found after a worker's row back to that worker: latest worker row with this exact task."""
+    """Only an unambiguous worker may be charged."""
     src = [r for r in split(rows)[0] if r["task"] == a.task]
     if not src:
         near = sorted({r["task"] for r in rows if a.task.lower() in r["task"].lower()})[:5]
         sys.exit(f"perf.py: no worker row with task {a.task!r}" + (f"; close: {near}" if near else ""))
-    w = src[-1]
-    r = {"kind": "rework", "date": a.date or date.today().isoformat(), "task": a.task, "tier": tier(f"{w['model']}/{w['effort']}"),
+    if getattr(a,"run_id",None):
+        src = [r for r in src if r["run_id"] == a.run_id]
+    if len(src) != 1:
+        sys.exit("specify matching --run-id: " + ", ".join(r["run_id"] for r in src))
+    w = src[0]
+    r = {"kind": "rework", "run_id": w["run_id"], "date": a.date or date.today().isoformat(), "task": a.task, "tier": tier(f"{w['model']}/{w['effort']}"),
          "type": w["type"], "complexity": w["complexity"], "cycles": a.cycles, "wall_min": a.wall_min, "note": a.note}
     with open(p, "a") as f:
         f.write(json.dumps({k: r[k] for k in REWORK_ORDER}) + "\n")
@@ -245,8 +322,11 @@ def main():
     ro = sub.add_parser("route")
     ro.add_argument("--type", required=True, choices=TYPES)
     ro.add_argument("--complexity", required=True, type=cx)
+    ro.add_argument("--orchestrator", choices=["codex","claude"], default="codex" if os.getenv("CODEX_THREAD_ID") else "claude")
+    ro.add_argument("--only", nargs="+", choices=TIERS)
     ro.add_argument("--after", nargs="+", choices=TIERS + list(RETIRED), help="each tier that stalled on this task; route goes past them")
     rw = sub.add_parser("rework", help="a defect found in a worker's accepted output forced another build/test cycle")
+    rw.add_argument("--run-id")
     rw.add_argument("--task", required=True, help="exact --task of the worker row that produced the defect")
     rw.add_argument("--cycles", required=True, type=int, help="extra build/test cycles the defect caused (>= 1)")
     rw.add_argument("--wall-min", type=float, help="wall-clock minutes the rework cost")
@@ -272,10 +352,13 @@ def main():
     d.add_argument("--blocker", required=True, choices=BLOCKERS)
     d.add_argument("--attempts", required=True, type=int)
     d.add_argument("--interventions", required=True, type=int)
-    d.add_argument("--ktok", required=True, type=int)
+    d.add_argument("--ktok", type=int)
+    d.add_argument("--events", help="Codex JSONL usage stream")
     d.add_argument("--escalated-from")
     d.add_argument("--escalated-to")
-    d.add_argument("--wall-min", type=float)
+    timing = d.add_mutually_exclusive_group()
+    timing.add_argument("--wall-min", type=float)
+    timing.add_argument("--started-at", type=float, help="Unix seconds at dispatch")
     d.add_argument("--date")
     d.add_argument("--note", required=True)
     a = ap.parse_args()

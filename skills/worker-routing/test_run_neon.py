@@ -1,0 +1,116 @@
+import json, os, pathlib, subprocess, sys, tempfile, unittest
+
+RUNNER = pathlib.Path(__file__).with_name("run-neon.py")
+# Plays back the statuses in $FAKE_HC/script.json, one per `hc get`; "write-reply" also writes the worker's report.
+FAKE_HC = r'''#!/usr/bin/env python3
+import json, os, pathlib, sys
+home = pathlib.Path(os.environ["FAKE_HC"])
+script, live = home / "script.json", home / "live"
+with open(home / "calls", "a") as calls:
+    calls.write(json.dumps(sys.argv[1:]) + "\n")
+if sys.argv[1] == "run":
+    live.touch()
+elif sys.argv[1] == "get":
+    if not live.exists():
+        sys.exit(1)
+    steps = json.loads(script.read_text())
+    step = steps[0]
+    if len(steps) > 1:
+        script.write_text(json.dumps(steps[1:]))
+    if step.pop("write-reply", False):
+        pathlib.Path(os.environ["FAKE_REPLY"]).write_text("tests pass")
+    print(json.dumps({"state": "live", "status_ms": step.pop("ms", len(steps)), "status": step}))
+elif sys.argv[1] == "read":
+    print((home / "screen").read_text())
+elif sys.argv[1] == "rm":
+    live.unlink()
+'''
+IDLE, WORKING = {"state": "idle"}, {"state": "working"}
+DONE = {"state": "idle", "write-reply": True}
+
+
+def blocked(msg):
+    return {"state": "blocked", "msg": msg}
+
+
+class RunNeon(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = pathlib.Path(tmp.name).resolve()
+        self.checkout = self.home / "checkout"
+        self.checkout.mkdir()
+        self.brief, self.reply = self.home / "brief.txt", self.home / "reply.md"
+        self.brief.write_text("Fix the slug.")
+        (self.home / "screen").write_text("")
+        hc = self.home / "hc"
+        hc.write_text(FAKE_HC)
+        hc.chmod(0o755)
+
+    def run_neon(self, *steps):
+        (self.home / "script.json").write_text(json.dumps(steps))
+        env = {**os.environ, "PATH": f"{self.home}:{os.environ['PATH']}", "FAKE_HC": str(self.home), "FAKE_REPLY": str(self.reply),
+               "RUN_NEON_POLL": "0.01", "RUN_NEON_STALL": "1"}
+        return subprocess.run([sys.executable, str(RUNNER), str(self.checkout), str(self.brief), str(self.reply)],
+                              capture_output=True, text=True, env=env, timeout=60)
+
+    def calls(self, command):
+        return [c for c in map(json.loads, (self.home / "calls").read_text().splitlines()) if c[0] == command]
+
+    def test_edits_inside_the_checkout_are_approved_and_the_report_is_printed(self):
+        result = self.run_neon(IDLE, WORKING, blocked(f"Approve Edit: Write: {self.checkout}/slug.py"), WORKING, DONE)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("tests pass", result.stdout)
+        self.assertEqual([c[2:] for c in self.calls("keys")], [["enter"]])
+        self.assertEqual(len(self.calls("rm")), 1)
+
+    def test_a_shortened_path_is_judged_by_the_full_path_on_the_screen(self):
+        cut = blocked(f"Approve Edit: Write: {self.checkout}/src/a…")
+        edit, create = "edit_file requires confirmation\n{}  +5 -1", "write_file requires confirmation\n{}  +95"
+        for dialog, path, code in ((edit, f"{self.checkout}/src/app.py", 0), (create, f"{self.checkout}/src/app.py", 0),
+                                   (edit, f"{self.checkout}/src/a/../../../other.py", 2), (create, f"{self.home}/other.py", 2)):
+            with self.subTest(dialog=dialog, path=path):
+                (self.home / "live").unlink(missing_ok=True)
+                self.reply.unlink(missing_ok=True)
+                (self.home / "screen").write_text(f"Reason: Tool call {dialog.format(path)}\n  1  + x\n")
+                self.assertEqual(self.run_neon(IDLE, cut, WORKING, DONE).returncode, code)
+
+    def test_one_request_is_answered_once_so_the_next_one_is_read_first(self):
+        stale = dict(blocked(f"Approve Edit: Write: {self.checkout}/slug.py"), ms=99)
+        self.run_neon(IDLE, stale, stale, WORKING, DONE)
+        self.assertEqual(len(self.calls("keys")), 1)
+
+    def test_any_other_request_is_left_for_the_orchestrator(self):
+        (self.checkout / "link").symlink_to(self.home)
+        for msg in (f"Approve Edit: Write: {self.home}/other.py", f"Approve Edit: Write: {self.checkout}/../other.py",
+                    f"Approve Edit: Write: {self.checkout}/link/other.py", f"Approve Edit: Write: {self.checkout}-2/slug.py",
+                    f"Approve Edit: Write: {self.checkout}/.git/hooks/pre-commit", "Approve Bash: git push"):
+            with self.subTest(msg=msg):
+                (self.home / "live").unlink(missing_ok=True)
+                (self.home / "calls").unlink(missing_ok=True)
+                result = self.run_neon(IDLE, blocked(msg), WORKING)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(msg, result.stdout)
+                self.assertEqual(self.calls("keys"), [])
+                self.assertEqual(self.calls("rm"), [])
+
+    def test_a_rerun_rejoins_the_live_session_without_sending_the_brief_again(self):
+        self.run_neon(IDLE, blocked("Approve Bash: npm ci"))
+        result = self.run_neon(WORKING, DONE)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((len(self.calls("run")), len(self.calls("send"))), (1, 1))
+
+    def test_an_old_report_does_not_pass_as_a_new_one(self):
+        self.reply.write_text("old report")
+        result = self.run_neon(IDLE, WORKING, IDLE)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn("old report", result.stdout)
+
+    def test_a_silent_worker_is_stopped(self):
+        result = self.run_neon(IDLE, WORKING)
+        self.assertEqual(result.returncode, 124, result.stdout + result.stderr)
+        self.assertEqual(len(self.calls("rm")), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
