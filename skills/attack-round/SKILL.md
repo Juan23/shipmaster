@@ -1,6 +1,6 @@
 ---
 name: attack-round
-description: Run agy (Neon) when available to attack every code pull request round alongside merge-reviewer. Triage the findings, fix the real ones, and record who found them.
+description: Attack every code pull request round alongside merge-reviewer, with agy (Neon) when available or with another model after a Neon build. Triage the findings, fix the real ones, and record who found them.
 ---
 
 # Attack round
@@ -15,15 +15,7 @@ Start the attacker and merge-reviewer at the same time. Limit the attack to read
 
 ## Who attacks (owner, 2026-12-11)
 
-Neon (agy, `gemini-4-neon-high`) attacks every code PR round when available. Before the round, run `python3 ~/.claude/skills/worker-routing/usage.py`. agy has no quota floor. Its verdict is `ok` until the window is empty, and `skip` if the quota is empty or unreadable.
-
-1. If agy is `ok`, run the script with its default. It pings agy and reviews with agy alone if the ping passes.
-2. If agy is `skip` or the script reports agy as `skipped`, `failed` or `timeout`, use a fallback.
-   - Use a new `--out` folder for each fallback, such as `"$SCRATCH/attack-round-fallback"`. This keeps the first attacker's `*.err` file.
-   - If Sol is `ok`, run with `--only codex`. A fresh Sol attacks, whoever built the change.
-   - If Sol is `small` and the change is below complexity 2.5, run with `--only codex`.
-   - Otherwise, use a fresh Claude agent. See [Run: Claude](#run-claude).
-3. If the Codex fallback is `skipped`, `failed` or `timeout`, use a fresh Claude agent.
+Codex orchestrators skip this skill. Claude runs worker-routing usage.py and perf.py route --orchestrator claude --type attack --complexity <score>. Exclude unavailable tiers using --after. Neon never attacks its own build: after a Neon build, pass `--after neon-medium neon-high` and run the tier that route gives. Honor the enabled list on every attempt. Select Neon with --only agy, Sol medium with --only codex, or the routed Claude agent. On failure record the worker outcome, exclude that tier and reroute to a fresh worker with a new output directory. Report an unavailable round if no worker is eligible. Record each worker with perf.py add separately from the triage counts.
 
 When agy is `skipped`, `failed` or `timeout`, also tell the owner its status line and the path to its `*.err` file. Neon must be fixed so it can attack again. Only the owner adds a command to agy's `permissions.allow` list.
 
@@ -50,11 +42,11 @@ Run this in the background from the branch's checkout. Allow up to two minutes f
 
 ## Run: Claude
 
-Spawn a new background subagent at the tier `perf.py route --type review --complexity <the change's #.#>` gives. It is not merge-reviewer and has not seen the work. Its brief is `prompts/common.md` with `{{BASE}}` replaced by the base ref, plus the branch's checkout path. Save its answer as `findings.md` in the `--out` folder.
+Spawn a new background subagent at the tier `perf.py route --orchestrator claude --type attack --only sonnet-high opus-medium opus-high opus-xhigh --complexity <the change's #.#>` gives. It is not merge-reviewer and has not seen the work. Its brief is `prompts/common.md` with `{{BASE}}` replaced by the base ref, plus the branch's checkout path. Save its answer as `findings.md` in the `--out` folder.
 
 ## Triage
 
-Use a fresh Claude agent to check each finding against the code. Pick its tier with `perf.py route --type review --complexity <#.#>`.
+Check findings directly against the code. Delegate genuinely independent questions through worker-routing.
 
 - Keep it only if its scenario holds. Drop findings without a scenario.
 - For each kept finding, the builder writes the failing test it names (`/tdd`), then the fix. Charge it to the builder with `perf.py rework` (worker-routing).

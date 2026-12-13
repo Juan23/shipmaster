@@ -1,8 +1,8 @@
 # shipmaster
 
-Claude Code skills for routing workers from a performance log and reviewing changes. Claude orchestrates and reviews.
+Claude Code skills for routing workers from a performance log and reviewing changes. Claude or Codex orchestrates. Claude gives final merge approval.
 
-- **attack-round** runs agy (Neon) when available on each code PR round alongside Claude's `merge-reviewer`, with a fallback reviewer when Neon is unavailable.
+- **attack-round** runs agy (Neon) when available on each code PR round alongside Claude's `merge-reviewer`, with another model when Neon is unavailable or built the change.
 - **worker-routing** picks a tier for each task and records worker outcomes.
 
 ## worker-routing
@@ -10,11 +10,11 @@ Claude Code skills for routing workers from a performance log and reviewing chan
 Run `perf.py route` before dispatching a worker and `perf.py add` when it finishes. Routing skips worker tiers already tried and moves past weak tiers when a later tier is available. `perf.py rework` lowers a tier's score when its accepted work needs another build or test cycle.
 
 ```bash
-python3 ~/.claude/skills/worker-routing/perf.py route --type coding --complexity 3
+python3 ~/.claude/skills/worker-routing/perf.py route --orchestrator claude --type coding --complexity 3
 python3 ~/.claude/skills/worker-routing/perf.py stats
 ```
 
-Sol builds by default subject to its [quota rules](skills/worker-routing/SKILL.md#sol-quota), and Claude handles orchestration, reviews, front-end design, merges, device runs, and harness fixes.
+Configure available model and effort pairs in [tiers.json](skills/worker-routing/tiers.json). Follow the [routing guide](skills/worker-routing/SKILL.md) for quotas, roles, evidence and timing.
 
 The log has one JSON line per worker, per rework and per attacker round, and is shared by every project on the machine: `~/.claude/skills/worker-routing/agent-performance-log.jsonl`. It never goes in this repo, and `.gitignore` blocks it if it ends up here.
 
@@ -24,11 +24,11 @@ The log has one JSON line per worker, per rework and per attacker round, and is 
 git clone https://github.com/Juan23/shipmaster ~/Projects/shipmaster
 mkdir -p ~/.claude/skills/worker-routing ~/.claude/agents
 ln -sfn ~/Projects/shipmaster/skills/attack-round ~/.claude/skills/attack-round
-ln -sf ~/Projects/shipmaster/skills/worker-routing/{SKILL.md,m1air.md,perf.py,run-external.sh,usage.py} ~/.claude/skills/worker-routing/
+ln -sf ~/Projects/shipmaster/skills/worker-routing/{SKILL.md,m1air.md,perf.py,run-external.sh,run-neon.py,usage.py} ~/.claude/skills/worker-routing/
 ln -sf ~/Projects/shipmaster/agents/*.md ~/.claude/agents/
 touch ~/.claude/skills/worker-routing/agent-performance-log.jsonl
 ```
 
-The links let `git pull` update the installed files. The log stays in `~/.claude/skills/worker-routing/`. After a pull that changes the agent list, refresh the agent links with the command above and remove broken links in `~/.claude/agents/` and `~/.claude/skills/`.
+The links let `git pull` update the installed files. The log stays in `~/.claude/skills/worker-routing/`. After a pull that adds a file or changes the agent list, run the `ln` commands above again and remove broken links in `~/.claude/agents/` and `~/.claude/skills/`.
 
 You also need Claude Code with the Agent tool, `git`, Python 3, and signed-in Codex and agy CLIs.

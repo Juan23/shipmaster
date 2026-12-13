@@ -6,6 +6,8 @@ set -u
 [ $# -ge 3 ] || { echo "usage: run-external.sh <log> <stall-minutes> <command...>" >&2; exit 2; }
 LOG=$1; STALL=$(( $2 * ${RUN_EXTERNAL_UNIT:-60} )); shift 2  # RUN_EXTERNAL_UNIT: seconds per unit, for test-run-external.sh
 : > "$LOG"
+SECONDS=0
+trap 'printf "%s\n" "$SECONDS" > "$LOG.seconds"' EXIT
 set -m  # the command gets its own process group, so a stop reaches its children too
 "$@" < /dev/null >> "$LOG" 2>&1 &
 PID=$!

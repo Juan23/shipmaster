@@ -18,7 +18,7 @@ When the owner asks to use the m1 or m1air, run Claude workers there as Herdr se
      ssh -tt m1air "zsh -lc 'test -s /Volumes/ExternalSSD/claude-work/<worker>-brief.md && cd <worktree> && ~/.claude/skills/worker-routing/run-external.sh /Volumes/ExternalSSD/claude-work/<worker>.log 30 codex exec -m gpt-6.2-sol -c model_reasoning_effort=<effort> --sandbox workspace-write -c sandbox_workspace_write.network_access=true -C <worktree> --json -- \"\$(cat /Volumes/ExternalSSD/claude-work/<worker>-brief.md)\"'"
      ```
 
-  3. When the call ends, read the last `agent_message` with `ssh m1air 'tail -5 /Volumes/ExternalSSD/claude-work/<worker>.log'`. Use this log and the [Sol tiers](SKILL.md#sol-tiers) rule to get Sol ktok.
-- PR reviews stay here as `merge-reviewer` (SKILL.md, Dispatch rule 4).
+  3. When the call ends, read the last `agent_message` with `ssh m1air 'tail -5 /Volumes/ExternalSSD/claude-work/<worker>.log'`. Sol ktok is the sum of `input_tokens` and `output_tokens` over its `turn.completed` events, in thousands.
+- PR reviews stay here as `merge-reviewer`.
 - Bring the code back: push the worker's branch from the m1air with `hc exec --on m1air 'git -C <worktree> push -u origin <branch>'`, then fetch it here and check it as usual.
 - For Claude workers on the m1air, say in the note that ktok is unknown. Get Sol ktok from its log.

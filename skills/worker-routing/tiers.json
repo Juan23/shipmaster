@@ -1,0 +1,3 @@
+{
+  "enabled": ["neon-medium", "neon-high", "sol-medium", "sol-high", "sol-xhigh", "astra-medium", "sonnet-high", "opus-medium", "opus-high", "opus-xhigh"]
+}
