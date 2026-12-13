@@ -19,6 +19,6 @@ When the owner asks to use the m1 or m1air, run Claude workers there as Herdr se
      ```
 
   3. When the call ends, read the last `agent_message` with `ssh m1air 'tail -5 /Volumes/ExternalSSD/claude-work/<worker>.log'`. Sol ktok is the sum of `input_tokens` and `output_tokens` over its `turn.completed` events, in thousands.
-- PR reviews stay here as `merge-reviewer` (SKILL.md, Dispatch rule 4).
+- PR reviews stay here as `merge-reviewer`.
 - Bring the code back: push the worker's branch from the m1air with `hc exec --on m1air 'git -C <worktree> push -u origin <branch>'`, then fetch it here and check it as usual.
 - For Claude workers on the m1air, say in the note that ktok is unknown. Get Sol ktok from its log.

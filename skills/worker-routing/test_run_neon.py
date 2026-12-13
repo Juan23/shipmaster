@@ -129,6 +129,12 @@ class RunNeon(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertNotIn("old report", result.stdout)
 
+    def test_a_failed_worker_is_reported_at_once_and_kept_open(self):
+        result = self.run_neon(IDLE, {"state": "error", "msg": "quota exhausted"})
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("quota exhausted", result.stdout)
+        self.assertEqual(self.calls("rm"), [])
+
     def test_a_silent_worker_is_stopped(self):
         result = self.run_neon(IDLE, WORKING)
         self.assertEqual(result.returncode, 124, result.stdout + result.stderr)

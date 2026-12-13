@@ -88,6 +88,9 @@ def watch(name, checkout, report):
         if now["state"] != "live":
             print("run-neon: the Neon session ended early")
             return 1
+        if state == "error":
+            print(f"run-neon: {name} failed: {message}\nRead it with `hc read {name}`. To drop it, run `hc kill {name}` and `hc rm {name}`.")
+            return 2
         if state == "blocked" and not may_approve(message, screen, checkout, report):
             print(f"run-neon: {name} asks: {message}\nRead it with `hc read {name}`, answer with `hc keys {name} ...`, then run the same command again.")
             return 2
