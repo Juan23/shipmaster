@@ -6,7 +6,7 @@ Approves edits inside the checkout, the report file and Neon's own step list. An
 Exit: 0 report printed and session closed; 1 session ended early; 2 needs the orchestrator, then run the same command again to rejoin;
 124 no progress for 30 minutes, session closed.
 """
-import hashlib, json, os, pathlib, re, subprocess, sys, time
+import fcntl, hashlib, json, os, pathlib, re, subprocess, sys, time
 
 POLL = float(os.getenv("RUN_NEON_POLL", "5"))
 STALL = float(os.getenv("RUN_NEON_STALL", "1800"))
@@ -48,8 +48,13 @@ def may_approve(message, screen, checkout, report):
     return path == report or (path.is_relative_to(checkout) and ".git" not in path.relative_to(checkout).parts)
 
 
+def digest(path):
+    return hashlib.sha1(str(path).encode()).hexdigest()[:12]
+
+
 def start(name, checkout, brief, report, effort):
-    started = hc("run", "--bg", "--no-notify", "--no-parent", "--name", name, "--cwd", str(checkout),
+    task = brief.read_text() + RULES.format(report=report)
+    started = hc("run", "--bg", "--no-notify", "--no-parent", "--name", name, "--label", f"report={digest(report)}", "--cwd", str(checkout),
                  "agy", "--model", f"gemini-4-neon-{effort}", "--mode", "accept-edits", "--sandbox")
     if started.returncode:
         sys.exit(f"run-neon: Herdr did not start Neon: {started.stderr or started.stdout}")
@@ -63,7 +68,7 @@ def start(name, checkout, brief, report, effort):
             close(name)
             sys.exit("run-neon: Neon was not ready after 2 minutes")
         time.sleep(POLL)
-    sent = hc("send", name, brief.read_text() + RULES.format(report=report))
+    sent = hc("send", name, task)
     if sent.returncode:
         close(name)
         sys.exit(f"run-neon: the brief was not sent: {sent.stderr or sent.stdout}")
@@ -112,8 +117,18 @@ def main():
     if len(sys.argv) not in (4, 5) or sys.argv[4:] not in ([], ["medium"], ["high"]):
         sys.exit(__doc__)
     checkout, brief, report = (pathlib.Path(p).resolve() for p in sys.argv[1:4])
-    name = "neon-" + hashlib.sha1(str(checkout).encode()).hexdigest()[:12]
-    if session(name)["state"] != "live":
+    name = f"neon-{digest(checkout)}"
+    lock = open(f"{report}.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("run-neon: another runner already watches this job")
+        return 2
+    current = session(name)
+    if current["state"] == "live" and (current.get("labels") or {}).get("report") != digest(report):
+        print(f"run-neon: {name} is busy with another job in this checkout")
+        return 2
+    if current["state"] != "live":
         if report.exists():
             print(f"run-neon: {report} already exists, use a new report path")
             return 2

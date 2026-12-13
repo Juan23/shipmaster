@@ -29,6 +29,6 @@ ln -sf ~/Projects/shipmaster/agents/*.md ~/.claude/agents/
 touch ~/.claude/skills/worker-routing/agent-performance-log.jsonl
 ```
 
-The links let `git pull` update the installed files. The log stays in `~/.claude/skills/worker-routing/`. After a pull that changes the agent list, refresh the agent links with the command above and remove broken links in `~/.claude/agents/` and `~/.claude/skills/`.
+The links let `git pull` update the installed files. The log stays in `~/.claude/skills/worker-routing/`. After a pull that adds a file or changes the agent list, run the `ln` commands above again and remove broken links in `~/.claude/agents/` and `~/.claude/skills/`.
 
 You also need Claude Code with the Agent tool, `git`, Python 3, and signed-in Codex and agy CLIs.

@@ -1,4 +1,4 @@
-import json, os, pathlib, subprocess, sys, tempfile, unittest
+import fcntl, json, os, pathlib, subprocess, sys, tempfile, unittest
 
 RUNNER = pathlib.Path(__file__).with_name("run-neon.py")
 # Plays back the statuses in $FAKE_HC/script.json, one per `hc get`; "write-reply" also writes the worker's report.
@@ -9,7 +9,8 @@ script, live = home / "script.json", home / "live"
 with open(home / "calls", "a") as calls:
     calls.write(json.dumps(sys.argv[1:]) + "\n")
 if sys.argv[1] == "run":
-    live.touch()
+    args = sys.argv[2:]
+    live.write_text(json.dumps(dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "--label")))
 elif sys.argv[1] == "get":
     if not live.exists():
         sys.exit(1)
@@ -19,7 +20,7 @@ elif sys.argv[1] == "get":
         script.write_text(json.dumps(steps[1:]))
     if step.pop("write-reply", False):
         pathlib.Path(os.environ["FAKE_REPLY"]).write_text("tests pass")
-    print(json.dumps({"state": "live", "status_ms": step.pop("ms", len(steps)), "status": step}))
+    print(json.dumps({"state": "live", "labels": json.loads(live.read_text()), "status_ms": step.pop("ms", len(steps)), "status": step}))
 elif sys.argv[1] == "read":
     print((home / "screen").read_text())
 elif sys.argv[1] == "rm":
@@ -47,11 +48,11 @@ class RunNeon(unittest.TestCase):
         hc.write_text(FAKE_HC)
         hc.chmod(0o755)
 
-    def run_neon(self, *steps):
+    def run_neon(self, *steps, report=None):
         (self.home / "script.json").write_text(json.dumps(steps))
         env = {**os.environ, "PATH": f"{self.home}:{os.environ['PATH']}", "FAKE_HC": str(self.home), "FAKE_REPLY": str(self.reply),
                "RUN_NEON_POLL": "0.01", "RUN_NEON_STALL": "1"}
-        return subprocess.run([sys.executable, str(RUNNER), str(self.checkout), str(self.brief), str(self.reply)],
+        return subprocess.run([sys.executable, str(RUNNER), str(self.checkout), str(self.brief), str(report or self.reply)],
                               capture_output=True, text=True, env=env, timeout=60)
 
     def calls(self, command):
@@ -99,6 +100,28 @@ class RunNeon(unittest.TestCase):
         result = self.run_neon(WORKING, DONE)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((len(self.calls("run")), len(self.calls("send"))), (1, 1))
+
+    def test_another_job_on_a_busy_checkout_is_refused(self):
+        self.run_neon(IDLE, blocked("Approve Bash: npm ci"))
+        other = self.home / "other-reply.md"
+        other.write_text("report of an earlier job")
+        result = self.run_neon(IDLE, report=other)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn("report of an earlier job", result.stdout)
+        self.assertEqual(self.calls("rm"), [])
+
+    def test_a_second_runner_does_not_answer_the_same_session(self):
+        self.run_neon(IDLE, blocked("Approve Bash: npm ci"))
+        with open(f"{self.reply}.lock", "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            result = self.run_neon(blocked(f"Approve Edit: Write: {self.checkout}/slug.py"), DONE)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(self.calls("keys"), [])
+
+    def test_a_missing_brief_starts_no_session(self):
+        self.brief.unlink()
+        self.assertNotEqual(self.run_neon(IDLE, WORKING).returncode, 0)
+        self.assertFalse((self.home / "live").exists())
 
     def test_an_old_report_does_not_pass_as_a_new_one(self):
         self.reply.write_text("old report")

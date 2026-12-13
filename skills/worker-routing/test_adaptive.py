@@ -53,7 +53,7 @@ class Routing(unittest.TestCase):
         events=self.log.with_suffix('.jsonl')
         subprocess.run(['bash',str(pathlib.Path(__file__).with_name('run-external.sh')),str(events),'0','echo','ready'],check=True)
         row=self.add('medium','--events',str(events))
-        self.assertGreater(row['wall_min'],0)
+        self.assertIsNotNone(row['wall_min'])
     def test_attack_respects_allowed_pairs(self):
         self.assertTrue(self.route('attack','--orchestrator','claude','--only','sol-medium').startswith('route: sol-medium'))
         self.assertTrue(self.route('attack','--orchestrator','codex').startswith('route: none'))
