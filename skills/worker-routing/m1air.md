@@ -1,5 +1,7 @@
 # Workers on the m1air (owner, 2026-12-07)
 
+**Offline until further notice (owner, 2026-12-14).** Run all work on this Mac until the owner says the m1air is back.
+
 When the owner asks to use the m1 or m1air, run Claude workers there as Herdr sessions in place of Agent-tool subagents (tested 2026-12-07). Before each dispatch, `hc server status` must exit 0.
 
 - Check that `hc exec --on m1air 'command -v claude node'` prints both paths. If one is missing, check `hc exec --on m1air 'hc server status'`. If it shows `"live":0`, restart Herdr with `ssh m1air 'zsh -lc "hc server stop; hc server start"'` to restore its login PATH. If there are live terminals, tell the owner. A restart ends those sessions.
