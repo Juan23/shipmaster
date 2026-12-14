@@ -16,7 +16,7 @@ TIER_NAME = {v: k for k, v in MODELS.items()}  # "gpt-6.2-sol" -> "sol": a model
 def tier_name(model):
     return TIER_NAME.get(model, model.split("-")[0])
 EFFORTS = ["low", "medium", "high", "xhigh", "max", "unknown"]
-TYPES = ["audit", "design", "frontend", "merge", "cleanup", "coding", "bug-diagnosis", "harness-build", "device-run", "harness-fix", "review", "pre-pr", "attack"]
+TYPES = ["audit", "design", "frontend", "merge", "cleanup", "coding", "bug-diagnosis", "harness-build", "device-run", "harness-fix", "review", "pre-pr", "attack", "fact-check"]
 LEGACY_TYPES = ["hosted-harness"]  # pre-split rows; readable in stats, not accepted by add/route
 PLATFORMS = ["ios", "android", "both", "none"]
 OUTCOMES = ["pass", "partial", "fail"]
@@ -116,7 +116,7 @@ def stats(rows, a):
             print(f"  {t:34}{len(v):>7}{found:>7}{real:>6}{pct:>7}{sum(r['unique'] for r in v):>8}{real / len(v):>12.1f}")
 
 
-# Owner rule (2026-12-13): spend the Neon quota first, then Codex. Claude designs, reviews and is the last resort.
+# Owner rule (2026-12-14): Sol builds. Neon has the smallest quota, so it only reviews. Claude designs, reviews and is the last resort.
 NEON = ["neon-medium", "neon-high"]
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
 CLAUDE = ["sonnet-high"] + OPUS
@@ -148,6 +148,8 @@ def ladder_for(a, tried):
         ladder = ["sonnet-high" if a.complexity < 3 else "opus-medium"]
     elif a.type == "pre-pr":
         ladder = ["neon-high"] + SOL
+    elif a.type == "fact-check":
+        ladder = ["neon-high"] + SOL + (CLAUDE if claude else [])
     elif a.type == "attack":
         ladder = ATTACKERS if claude else []
     elif a.type == "frontend":
@@ -157,7 +159,7 @@ def ladder_for(a, tried):
     elif a.type == "design":
         ladder = CLAUDE if claude else SOL
     else:
-        ladder = NEON + SOL + (CLAUDE if claude else [])
+        ladder = (NEON if a.type == "audit" else []) + SOL + (CLAUDE if claude else [])
     return [x for x in ladder if x in enabled and x not in tried]
 
 
