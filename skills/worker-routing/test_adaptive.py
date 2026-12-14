@@ -34,7 +34,7 @@ class Routing(unittest.TestCase):
         for _ in range(5):
             self.add('medium','--wall-min','20')
             self.add('high','--wall-min','3')
-        self.assertTrue(self.route('coding','--after','neon-medium','neon-high').startswith('route: sol-high'))
+        self.assertTrue(self.route('coding').startswith('route: sol-high'))
     def test_automatic_time(self):
         r=self.add('medium','--started-at',str(time.time()-120))
         self.assertAlmostEqual(r['wall_min'],2,places=1)

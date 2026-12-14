@@ -47,19 +47,22 @@ class Route(unittest.TestCase):
     def test_design_frontend_and_sandbox_limited_workers_use_the_claude_ladder(self):
         self.assert_worker_ladder(["design", "frontend", "merge", "device-run", "harness-fix"], CLAUDE)
 
-    def test_other_workers_spend_neon_then_sol_then_claude(self):
-        self.assert_worker_ladder(
-            ["audit", "cleanup", "coding", "bug-diagnosis", "harness-build"],
-            NEON + SOL + CLAUDE,
-        )
+    def test_builders_spend_sol_then_claude_and_never_neon(self):
+        self.assert_worker_ladder(["cleanup", "coding", "bug-diagnosis", "harness-build"], SOL + CLAUDE)
+
+    def test_audits_spend_neon_then_sol_then_claude(self):
+        self.assert_worker_ladder(["audit"], NEON + SOL + CLAUDE)
+
+    def test_fact_checks_start_on_neon_high(self):
+        self.assert_worker_ladder(["fact-check"], ["neon-high"] + SOL + CLAUDE)
 
     def test_a_faster_sol_does_not_jump_ahead_of_neon(self):
-        slow_neon = [dict(row("neon", "medium"), wall_min=25)] * 5
-        fast_sol = [dict(row("sol", "medium"), wall_min=3)] * 5
-        self.assertEqual(routed(slow_neon + fast_sol, "coding", 3), "neon-medium")
+        slow_neon = [dict(row("neon", "medium", "audit"), wall_min=25)] * 5
+        fast_sol = [dict(row("sol", "medium", "audit"), wall_min=3)] * 5
+        self.assertEqual(routed(slow_neon + fast_sol, "audit", 3), "neon-medium")
 
     def test_workers_skip_only_the_tried_tiers(self):
-        self.assertEqual(routed([], "coding", 3, after=["neon-medium", "opus-xhigh"]), "neon-high")
+        self.assertEqual(routed([], "coding", 3, after=["sol-medium", "opus-xhigh"]), "sol-high")
         self.assertEqual(routed([], "frontend", 3, after=["opus-high", "opus-xhigh"]), "sonnet-high")
 
     def test_final_review_keeps_owner_threshold(self):
@@ -73,7 +76,7 @@ class Route(unittest.TestCase):
             open(log, "w").close()
             result = cli(log, "route", "--type", "coding", "--complexity", "2", "--after", *RETIRED, "opus-low")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(result.stdout.startswith("route: neon-medium "), result.stdout)
+        self.assertTrue(result.stdout.startswith("route: sol-medium "), result.stdout)
 
     def test_cli_accepts_frontend_and_all_live_worker_tiers(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -85,14 +88,14 @@ class Route(unittest.TestCase):
 
     def test_a_run_the_environment_stopped_does_not_count_against_sol(self):
         stopped = dict(row("sol", "medium"), outcome="fail", blocker="env")
-        self.assertEqual(routed([stopped] * 2, "coding", 3, after=NEON), "sol-medium")
+        self.assertEqual(routed([stopped] * 2, "coding", 3), "sol-medium")
 
     def test_a_weak_tier_is_stepped_over(self):
         weak_sol = [dict(row("sol", "medium"), outcome="fail")] * 2
-        self.assertEqual(routed(weak_sol, "coding", 3, after=NEON), "sol-high")
+        self.assertEqual(routed(weak_sol, "coding", 3), "sol-high")
 
     def test_attack_rows_are_no_route_evidence(self):
-        self.assertEqual(routed([attack_row("sol-medium", 3, 2, 1)], "coding", 3, after=NEON), "sol-medium")
+        self.assertEqual(routed([attack_row("sol-medium", 3, 2, 1)], "coding", 3), "sol-medium")
 
     def test_rows_key_to_their_tiers(self):
         self.assertEqual(perf.tier(f"{perf.MODELS['sol']}/high"), "sol-high")

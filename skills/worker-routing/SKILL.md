@@ -14,10 +14,33 @@ Run from this skill directory or use its absolute path. For each worker, score t
 
 - `tiers.json` is the persistent allowlist of model-effort pairs. Remove a pair to disable it, restore to enable. `--only` narrows one dispatch. `--after` excludes all tried or unavailable tiers. Never substitute a disabled tier. Respect explicit owner choices.
 - For Codex workers (Sol or Astra), use the Sol quota verdict. On small, restrict them to complexity below 2.5. On skip, exclude all Codex workers. Exclude neon-medium and neon-high unless agy is ok. A missing capability or quota is an environment issue. Re-route before dispatch if needed. For m1air requests read m1air.md.
-- Ordinary builds spend the Neon quota first, then Sol. Claude orchestration falls back to Claude workers last. Design and frontend under Claude use Claude. Under Codex, frontend uses Astra. Under Claude, pass `--only opus-medium opus-high opus-xhigh` for an architecture decision or a change to how money, payroll, stock or reports are calculated. For privileged device, merge or harness work, Codex handles it directly within granted access. Workers never access credentials, SSH, migrate or deploy.
+- Sol does ordinary builds. Neon has the smallest quota, so it never builds: it does audits, pre-PR reviews, attacks and fact checks. Claude orchestration falls back to Claude workers last. Design and frontend under Claude use Claude. Under Codex, frontend uses Astra. Under Claude, pass `--only opus-medium opus-high opus-xhigh` for an architecture decision or a change to how money, payroll, stock or reports are calculated. For privileged device, merge or harness work, Codex handles it directly within granted access. Workers never access credentials, SSH, migrate or deploy.
 - No eligible tier means use the orchestrator for permitted direct work or report a blocker for mandatory independent steps. Never self-approve. An explicit model override needs a reason in the row and must be enabled.
 - Review means final Claude merge review only. Keep first-round complexity. Below 3 use Sonnet high, otherwise Opus medium. A disabled required reviewer blocks merge. Pre-PR is a separate type (`pre-pr`), Neon via Herdr then fresh Sol. Neon never reviews or attacks its own build: after a Neon build it is not eligible, so pass `--after neon-medium neon-high`. Codex skips attacks. Under Claude use the attack-round skill when applicable. Run Claude via Herdr only for PR merge reviews when Codex orchestrates.
 - For a model stall or second correction, record the result and exclude all stalled tiers. Fix environment problems before retrying. Set a device attempt limit. Use a second opinion only for material uncertainty.
+
+## Check facts
+
+Check a claim before code, a decision or text for the owner relies on it, if it comes from outside the repo (API behaviour, price, limit, version, date) and no test or opened source proves it yet. Route it with `--type fact-check`. If Neon wrote the claim, pass `--after neon-high`. Put all the claims of one task in one run.
+
+Write this brief to a file. Leave out private data: the worker searches the web.
+
+    Check each claim below against a live source. Find and open the source with your web search tool. Use `curl -sL <url>` only if that tool cannot open the page.
+    Run only these commands, by name: curl, rg, grep, sed, head, tail. Keep each command on one line. No parentheses, no inline scripts. Do not create, edit or delete any file.
+    For each claim answer "true", "false" or "not verified". Give the URL you opened and the words in it that decide the claim. Never answer from memory: no opened source means "not verified".
+    Claims:
+    1. <claim>
+    End with the line: FACT CHECK DONE
+
+Run Neon headless from an empty scratch folder:
+
+    agy -p "$(cat "$brief_file")" --model gemini-4-neon-high --mode accept-edits --print-timeout 300s
+
+Run Sol from the same kind of folder, with its web search on:
+
+    codex --search exec -m gpt-6.2-sol -c model_reasoning_effort="$effort" --sandbox read-only --skip-git-repo-check -- "$(cat "$brief_file")"
+
+A missing last line means the run failed: record env and reroute. Do not rely on a "not verified" claim. Open the source yourself before you act on a "false".
 
 ## Execute
 
