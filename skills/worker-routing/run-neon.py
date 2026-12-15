@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs one Neon build in a live Herdr session, because headless agy cannot edit files.
+"""Runs one Neon build or review in a live Herdr session, because headless agy cannot edit files.
 
 Usage: run-neon.py <checkout> <brief file> <report file> [medium|high]
 Approves edits inside the checkout, the report file and Neon's own step list. Any other request stays open for the orchestrator.
