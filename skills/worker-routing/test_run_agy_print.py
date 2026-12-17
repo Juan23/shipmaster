@@ -94,6 +94,20 @@ class RunAgyPrint(unittest.TestCase):
         code, attempts, _ = self.run_with("(while true; do echo tick; sleep 1; done) & exit 1", "--budget", "70", "--stall", "3")
         self.assertEqual((code, attempts), (1, 1))
 
+    def test_an_answer_just_before_exit_near_the_budget_is_kept(self):
+        code, attempts, _ = self.run_with(f"sleep 20 & printf '%s' '{OK}'; sleep 0.2; exit 0", "--budget", "4", "--stall", "15")
+        self.assertEqual((code, attempts), (0, 1))
+        self.assertEqual(self.out.read_text(), "FACT CHECK DONE")
+
+    def test_a_crash_with_a_silent_child_is_an_error_not_a_stall(self):
+        code, attempts, _ = self.run_with("sleep 20 & sleep 0.2; exit 1", "--budget", "70", "--stall", "3")
+        self.assertEqual((code, attempts), (1, 1))
+
+    def test_a_crash_with_a_flooding_child_is_an_error_not_a_stall(self):
+        code, attempts, took = self.run_with("yes & exit 1", "--budget", "65", "--stall", "3")
+        self.assertEqual((code, attempts), (1, 1))
+        self.assertLess(took, 10)
+
 
 if __name__ == "__main__":
     unittest.main()

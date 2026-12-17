@@ -28,19 +28,26 @@ def attempt(cmd, deadline, stall):
     sel = selectors.DefaultSelector()
     sel.register(proc.stdout, selectors.EVENT_READ)
     last_event, buf = time.time(), b""
+
+    def read_lines(final):
+        nonlocal buf
+        ready = sel.select(timeout=0 if final else min(1, deadline - time.time(), stall))
+        chunk = os.read(proc.stdout.fileno(), 65536) if ready else b""
+        *lines, buf = (buf + chunk).split(b"\n")
+        eof = bool(ready) and not chunk
+        return (lines + [buf] if final or eof else lines), eof
+
     try:
         while True:
-            now = time.time()
-            if now >= deadline:
-                return "budget", None
-            if now - last_event >= stall:
-                return "stuck", None
-            exited = proc.poll() is not None  # a child of agy may still hold the pipe open
-            ready = sel.select(timeout=0 if exited else min(5, deadline - now))
-            chunk = os.read(proc.stdout.fileno(), 65536) if ready else b""
-            finished = (exited or ready) and not chunk  # agy is gone and nothing is left to read, or EOF
-            *lines, buf = (buf + chunk).split(b"\n")
-            for line in lines + [buf] if finished else lines:
+            # Checked first: once agy is gone, one read takes what it wrote, whatever a child does after.
+            final = proc.poll() is not None
+            if not final:
+                if time.time() >= deadline:
+                    return "budget", None
+                if time.time() - last_event >= stall:
+                    return "stuck", None
+            lines, eof = read_lines(final)
+            for line in lines:
                 event = event_of(line)
                 if event is None:
                     continue
@@ -48,7 +55,7 @@ def attempt(cmd, deadline, stall):
                 if event.get("event") == "result":
                     result = event.get("result") if isinstance(event.get("result"), dict) else {}
                     return ("done" if result.get("status") == "SUCCESS" else "failed"), result.get("response") or ""
-            if finished:
+            if final or eof:
                 return "exited", None
     finally:
         try:
