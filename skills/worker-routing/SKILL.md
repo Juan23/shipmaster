@@ -36,7 +36,7 @@ Run Neon headless from an empty scratch folder, through the wrapper in this dire
 
     ./run-agy-print.py "$brief_file" "$report_file"
 
-It gives agy 15 minutes in total (owner, 2026-12-17). A run with no progress event for 5 minutes is stuck: the wrapper kills it and starts it again within the same 15 minutes. Exit 0 means the answer is in the report file. Exit 124 means the 15 minutes ran out: record a model stall.
+It gives agy 15 minutes in total (owner, 2026-12-17). A run with no progress event for 5 minutes is stuck: the wrapper kills it and starts it again within the same 15 minutes. Exit 0 means the answer is in the report file. Exit 124 means the 15 minutes ran out: record a model stall. Exit 1 means agy failed or ended with no answer: record env and reroute.
 
 Run Sol from the same kind of folder, with its web search on:
 
