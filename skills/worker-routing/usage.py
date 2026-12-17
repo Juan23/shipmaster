@@ -1,21 +1,13 @@
 #!/usr/bin/env python3
 """Live quota left for the Sol (Codex) and agy (Gemini) tiers, with a dispatch verdict for each.
 
-Only Sol keeps a floor: the owner lets agy run its window to empty."""
+Neither keeps a floor: the owner lets Sol (2026-12-17) and agy run their windows to empty."""
 import json, re, subprocess, sys, threading
 from datetime import datetime, timezone
 
-# % left
-SMALL_ONLY_BELOW = 14
-SKIP_BELOW = 7
 
-
-def verdict(left, floor=True):
-    if not floor:
-        return "ok" if left > 0 else "skip"
-    if left < SKIP_BELOW:
-        return "skip"
-    return "small" if left < SMALL_ONLY_BELOW else "ok"
+def verdict(left):
+    return "ok" if left > 0 else "skip"
 
 
 def tightest(limits):
@@ -78,8 +70,7 @@ def agy():
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--test"]:
-        assert [verdict(x) for x in (100, 14, 13, 7, 6, 0)] == ["ok", "ok", "small", "small", "skip", "skip"]
-        assert [verdict(x, floor=False) for x in (5, 1, 0)] == ["ok", "ok", "skip"]
+        assert [verdict(x) for x in (100, 13, 6, 1, 0)] == ["ok", "ok", "ok", "ok", "skip"]
         light = {"usedPercent": 10, "resetsAt": 0, "windowDurationMins": 300}
         heavy = {"usedPercent": 85, "resetsAt": 3600, "windowDurationMins": 10080}
         assert tightest({"primary": dict(heavy, usedPercent=0), "secondary": None}) == (100, "1970-01-01T01:00:00+00:00", "weekly")
@@ -114,9 +105,9 @@ if __name__ == "__main__":
                 continue
             raise AssertionError(f"read as ok: {broken!r}")
         sys.exit(print("ok"))
-    for name, read, floor in (("sol", sol, True), ("agy", agy, False)):
+    for name, read in (("sol", sol), ("agy", agy)):
         try:
             left, resets = read()
-            print(f"{name}\t{left}% left\t{verdict(left, floor)}\tresets {resets}")
+            print(f"{name}\t{left}% left\t{verdict(left)}\tresets {resets}")
         except Exception as e:  # one quota source down must not hide the other
             print(f"{name}\tunknown\tskip\t{e}")

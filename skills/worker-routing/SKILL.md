@@ -13,10 +13,10 @@ Run from this skill directory or use its absolute path. For each worker, score t
     python3 perf.py route --type coding --complexity 3 --orchestrator codex
 
 - `tiers.json` is the persistent allowlist of model-effort pairs. Remove a pair to disable it, restore to enable. `--only` narrows one dispatch. `--after` excludes all tried or unavailable tiers. Never substitute a disabled tier. Respect explicit owner choices.
-- For Codex workers (Sol or Astra), use the Sol quota verdict. On small, restrict them to complexity below 2.5. On skip, exclude all Codex workers. Exclude neon-medium and neon-high unless agy is ok. A missing capability or quota is an environment issue. Re-route before dispatch if needed. The m1air is offline until further notice (owner, 2026-12-14): start no workers there. When the owner says it is back, read m1air.md.
+- For Codex workers (Sol or Astra), use the Sol quota verdict. Sol runs until its window is empty (owner, 2026-12-17). On skip, exclude all Codex workers. Exclude neon-medium and neon-high unless agy is ok. A missing capability or quota is an environment issue. Re-route before dispatch if needed. The m1air is offline until further notice (owner, 2026-12-14): start no workers there. When the owner says it is back, read m1air.md.
 - Sol does ordinary builds. Neon has the smallest quota, so it never builds: it does audits, pre-PR reviews, attacks and fact checks. Claude orchestration falls back to Claude workers last. Design and frontend under Claude use Claude. Under Codex, frontend uses Astra. Under Claude, pass `--only opus-medium opus-high opus-xhigh` for an architecture decision or a change to how money, payroll, stock or reports are calculated. For privileged device, merge or harness work, Codex handles it directly within granted access. Workers never access credentials, SSH, migrate or deploy.
 - No eligible tier means use the orchestrator for permitted direct work or report a blocker for mandatory independent steps. Never self-approve. An explicit model override needs a reason in the row and must be enabled.
-- Review means final Claude merge review only. Keep first-round complexity. Below 3 use Sonnet high, otherwise Opus medium. A disabled required reviewer blocks merge. Pre-PR is a separate type (`pre-pr`), Neon via Herdr then fresh Sol. Run Neon pre-PR reviews and builds with `run-neon.py` (see Execute), never with your own `hc run ... agy`. An interactive agy stays open until someone kills it, and run-neon.py closes it when the report arrives. Headless `agy -p` runs, such as fact checks and attack-round.sh, exit on their own. Neon never reviews or attacks its own build: after a Neon build it is not eligible, so pass `--after neon-medium neon-high`. Codex skips attacks. Under Claude use the attack-round skill when applicable. Run Claude via Herdr only for PR merge reviews when Codex orchestrates.
+- Review means final Claude merge review only. Keep first-round complexity. Below 3 use Sonnet high, otherwise Opus medium. A disabled required reviewer blocks merge. Pre-PR is a separate type (`pre-pr`), Neon via Herdr then fresh Sol. Run Neon pre-PR reviews and builds with `run-neon.py` (see Execute), never with your own `hc run ... agy`. An interactive agy stays open until someone kills it, and run-neon.py closes it when the report arrives. Headless `agy -p` runs, such as fact checks and attack-round.sh, exit on their own; run fact checks through `run-agy-print.py`. Neon never reviews or attacks its own build: after a Neon build it is not eligible, so pass `--after neon-medium neon-high`. Codex skips attacks. Under Claude use the attack-round skill when applicable. Run Claude via Herdr only for PR merge reviews when Codex orchestrates.
 - For a model stall or second correction, record the result and exclude all stalled tiers. Fix environment problems before retrying. Set a device attempt limit. Use a second opinion only for material uncertainty.
 
 ## Check facts
@@ -32,9 +32,11 @@ Write this brief to a file. Leave out private data: the worker searches the web.
     1. <claim>
     End with the line: FACT CHECK DONE
 
-Run Neon headless from an empty scratch folder:
+Run Neon headless from an empty scratch folder, through the wrapper in this directory:
 
-    agy -p "$(cat "$brief_file")" --model gemini-4-neon-high --mode accept-edits --print-timeout 300s
+    ./run-agy-print.py "$brief_file" "$report_file"
+
+It gives agy 15 minutes in total (owner, 2026-12-17). A run with no progress event for 5 minutes is stuck: the wrapper kills it and starts it again within the same 15 minutes. Exit 0 means the answer is in the report file. Exit 124 means the 15 minutes ran out: record a model stall. Exit 1 means agy failed or ended with no answer: record env and reroute.
 
 Run Sol from the same kind of folder, with its web search on:
 
