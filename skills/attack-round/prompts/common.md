@@ -10,7 +10,7 @@ Rules:
 - Each finding must have all of these, or leave it out:
   1. Severity: high, medium or low.
   2. Location: file:line.
-  3. Scenario: the exact steps or inputs that trigger it, and who does them in normal use.
+  3. Scenario: the exact steps or inputs that trigger it, and who does them.
   4. Expected and actual: what should happen, and what happens instead.
   5. Test: the smallest test that would fail today because of it.
 - No style, naming or comment findings.

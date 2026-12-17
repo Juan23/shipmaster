@@ -1,6 +1,6 @@
 ---
 name: attack-round
-description: Attack every code pull request round alongside merge-reviewer, with agy (Neon) when available or with another model after a Neon build. Triage the findings, fix the real ones, and record who found them.
+description: Attack each code pull request round alongside merge-reviewer, until triage keeps no findings from a round, with agy (Neon) when available or with another model after a Neon build. Triage the findings, fix the real ones, and record who found them.
 ---
 
 # Attack round
@@ -11,7 +11,7 @@ Start the attacker and merge-reviewer at the same time. Limit the attack to read
 
 - For the first change, wait for the builder's checks to pass and for the PR to open. Start the attack in the background alongside merge-reviewer round 1.
 - For later changes, start the attack after the push. Run it alongside that round's merge-reviewer.
-- After an attack round on a PR keeps no findings, skip the attack for that PR's later rounds.
+- After triage keeps no findings from a completed attack round on a PR, skip the attack for that PR's later rounds. A skipped, failed or timed-out attacker does not count.
 - Skip it for wording, layout or colour changes, and for docs-only changes.
 
 ## Who attacks (owner, 2026-12-11)
