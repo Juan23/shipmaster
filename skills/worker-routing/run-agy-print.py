@@ -35,13 +35,12 @@ def attempt(cmd, deadline, stall):
                 return "budget", None
             if now - last_event >= stall:
                 return "stuck", None
-            if not sel.select(timeout=min(5, deadline - now)):
-                if proc.poll() is not None:  # agy is gone even if a child still holds the pipe
-                    return "exited", None
-                continue
-            chunk = os.read(proc.stdout.fileno(), 65536)
-            *lines, buf = (buf + chunk).split(b"\n") if chunk else [buf, b""]
-            for line in lines:
+            exited = proc.poll() is not None  # a child of agy may still hold the pipe open
+            ready = sel.select(timeout=0 if exited else min(5, deadline - now))
+            chunk = os.read(proc.stdout.fileno(), 65536) if ready else b""
+            finished = (exited or ready) and not chunk  # agy is gone and nothing is left to read, or EOF
+            *lines, buf = (buf + chunk).split(b"\n")
+            for line in lines + [buf] if finished else lines:
                 event = event_of(line)
                 if event is None:
                     continue
@@ -49,7 +48,7 @@ def attempt(cmd, deadline, stall):
                 if event.get("event") == "result":
                     result = event.get("result") if isinstance(event.get("result"), dict) else {}
                     return ("done" if result.get("status") == "SUCCESS" else "failed"), result.get("response") or ""
-            if not chunk:
+            if finished:
                 return "exited", None
     finally:
         try:

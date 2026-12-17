@@ -85,6 +85,15 @@ class RunAgyPrint(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.out.read_text(), "FACT CHECK DONE")
 
+    def test_a_last_answer_line_is_kept_when_a_child_holds_the_pipe(self):
+        code, attempts, _ = self.run_with(f"sleep 20 & printf '%s' '{OK}'; exit 0", "--budget", "70", "--stall", "15")
+        self.assertEqual((code, attempts), (0, 1))
+        self.assertEqual(self.out.read_text(), "FACT CHECK DONE")
+
+    def test_agy_gone_with_a_chatty_child_is_an_error_not_a_stall(self):
+        code, attempts, _ = self.run_with("(while true; do echo tick; sleep 1; done) & exit 1", "--budget", "70", "--stall", "3")
+        self.assertEqual((code, attempts), (1, 1))
+
 
 if __name__ == "__main__":
     unittest.main()
