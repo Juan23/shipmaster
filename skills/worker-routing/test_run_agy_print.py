@@ -47,7 +47,7 @@ class RunAgyPrint(unittest.TestCase):
         self.assertLess(took, 20)
 
     def test_non_object_json_and_a_last_line_without_newline_still_answer(self):
-        code, _, _ = self.run_with(f"echo 123 >&2; echo null; printf '%s' '{OK}'", "--budget", "70")
+        code, _, _ = self.run_with(f"echo 123; echo null; echo '{{\"warn\":1}}'; printf '%s' '{OK}'", "--budget", "70")
         self.assertEqual(code, 0)
         self.assertEqual(self.out.read_text(), "FACT CHECK DONE")
 
@@ -64,6 +64,26 @@ class RunAgyPrint(unittest.TestCase):
         time.sleep(0.5)
         with self.assertRaises(ProcessLookupError):
             os.kill(child, 0)
+
+    def test_a_run_that_works_until_the_budget_is_a_124(self):
+        body = ('t=$(echo "$@" | grep -o "print-timeout [0-9]*" | grep -o "[0-9]*")\n'
+                'for i in $(seq 1 $t); do echo \'{"event":"step"}\'; sleep 1; done\n'
+                'echo \'{"event":"result","result":{"status":"ERROR"}}\'; exit 1')
+        code, attempts, _ = self.run_with(body, "--budget", "5", "--stall", "10")
+        self.assertEqual((code, attempts), (124, 1))
+
+    def test_agy_that_exits_while_a_child_holds_the_pipe_is_an_error_and_the_child_dies(self):
+        code, attempts, took = self.run_with(f"sleep 20 & echo $! > {self.dir}/bg; exit 1", "--budget", "70", "--stall", "15")
+        self.assertEqual((code, attempts), (1, 1))
+        self.assertLess(took, 12)
+        time.sleep(0.5)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int((self.dir / "bg").read_text()), 0)
+
+    def test_stderr_never_corrupts_the_answer(self):
+        code, _, _ = self.run_with(f"printf 'warn: ' >&2; echo '{OK}'", "--budget", "70")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.out.read_text(), "FACT CHECK DONE")
 
 
 if __name__ == "__main__":

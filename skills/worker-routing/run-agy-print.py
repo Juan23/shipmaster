@@ -11,6 +11,7 @@ without an answer (an error, not a stall, so it is not retried).
 import argparse, json, os, selectors, signal, subprocess, sys, time
 
 MIN_ATTEMPT = 60  # seconds; a retry with less time left cannot finish a real brief
+AGY_GRACE = 30  # agy's own limit ends after ours, so running out of budget is always this script's 124
 
 
 def event_of(line):
@@ -18,11 +19,11 @@ def event_of(line):
         event = json.loads(line)
     except ValueError:
         return None
-    return event if isinstance(event, dict) else None
+    return event if isinstance(event, dict) and "event" in event else None
 
 
 def attempt(cmd, deadline, stall):
-    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             start_new_session=True)
     sel = selectors.DefaultSelector()
     sel.register(proc.stdout, selectors.EVENT_READ)
@@ -35,13 +36,15 @@ def attempt(cmd, deadline, stall):
             if now - last_event >= stall:
                 return "stuck", None
             if not sel.select(timeout=min(5, deadline - now)):
+                if proc.poll() is not None:  # agy is gone even if a child still holds the pipe
+                    return "exited", None
                 continue
             chunk = os.read(proc.stdout.fileno(), 65536)
             *lines, buf = (buf + chunk).split(b"\n") if chunk else [buf, b""]
             for line in lines:
                 event = event_of(line)
                 if event is None:
-                    continue  # stderr chatter is not progress
+                    continue
                 last_event = time.time()
                 if event.get("event") == "result":
                     result = event.get("result") if isinstance(event.get("result"), dict) else {}
@@ -49,10 +52,10 @@ def attempt(cmd, deadline, stall):
             if not chunk:
                 return "exited", None
     finally:
-        if proc.poll() is None:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except OSError:  # some sandboxes refuse group kills; agy itself still stops
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)  # also when agy has exited: its children may live on
+        except OSError:  # some sandboxes refuse group kills, and a finished group is already gone
+            if proc.poll() is None:
                 proc.kill()
         proc.wait()
 
@@ -78,7 +81,7 @@ def main():
     while tries == 0 or deadline - time.time() >= MIN_ATTEMPT:
         tries += 1
         cmd = [agy, "-p", brief, "--model", args.model, "--mode", "accept-edits",
-               "--output-format", "stream-json", "--print-timeout", f"{int(deadline - time.time())}s"]
+               "--output-format", "stream-json", "--print-timeout", f"{int(deadline - time.time()) + AGY_GRACE}s"]
         outcome, response = attempt(cmd, deadline, args.stall)
         print(f"[run-agy-print] attempt {tries}: {outcome} after {int(time.time() - start)}s total", file=sys.stderr)
         if outcome == "done":
