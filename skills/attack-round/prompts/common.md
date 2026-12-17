@@ -5,11 +5,12 @@ Your focus: any real bug. Cover wrong logic, failure paths that leave a bad stat
 
 Rules:
 - Read only. Do not edit, create or delete files. Do not run builds, tests, apps, emulators or installs.
-- Report at most 5 findings, most severe first. Report only what you are confident is real.
+- Report at most 5 findings, most severe first. Fewer is fine: never fill the list. Report only what you are confident is real.
+- Report only bugs that happen in normal use, or that a user or bad actor can trigger on purpose through anything they can reach (input, UI, API, uploaded files). Report one that needs exact timing, or misuse that only the operator can do, only if it loses data or money.
 - Each finding must have all of these, or leave it out:
   1. Severity: high, medium or low.
   2. Location: file:line.
-  3. Scenario: the exact steps or inputs that trigger it.
+  3. Scenario: the exact steps or inputs that trigger it, and who does them.
   4. Expected and actual: what should happen, and what happens instead.
   5. Test: the smallest test that would fail today because of it.
 - No style, naming or comment findings.

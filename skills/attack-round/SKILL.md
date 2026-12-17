@@ -1,6 +1,6 @@
 ---
 name: attack-round
-description: Attack every code pull request round alongside merge-reviewer, with agy (Neon) when available or with another model after a Neon build. Triage the findings, fix the real ones, and record who found them.
+description: Attack each code pull request round alongside merge-reviewer, until triage keeps no findings from a round, with agy (Neon) when available or with another model after a Neon build. Triage the findings, fix the real ones, and record who found them.
 ---
 
 # Attack round
@@ -11,6 +11,7 @@ Start the attacker and merge-reviewer at the same time. Limit the attack to read
 
 - For the first change, wait for the builder's checks to pass and for the PR to open. Start the attack in the background alongside merge-reviewer round 1.
 - For later changes, start the attack after the push. Run it alongside that round's merge-reviewer.
+- After triage keeps no findings from a completed attack round on a PR, skip the attack for that PR's later rounds. A skipped, failed or timed-out attacker does not count.
 - Skip it for wording, layout or colour changes, and for docs-only changes.
 
 ## Who attacks (owner, 2026-12-11)
@@ -48,7 +49,7 @@ Spawn a new background subagent at the tier `perf.py route --orchestrator claude
 
 Check findings directly against the code. Delegate genuinely independent questions through worker-routing.
 
-- Keep it only if its scenario holds. Drop findings without a scenario.
+- Keep it only if its scenario holds and it happens in normal use, or a user or bad actor can trigger it on purpose through anything they can reach. Keep a timing case, or misuse that only the operator can do, only if it loses data or money. Drop findings without a scenario.
 - For each kept finding, the builder writes the failing test it names (`/tdd`), then the fix. Charge it to the builder with `perf.py rework` (worker-routing).
 - The attack fixes and the same round's merge-reviewer fixes land as one commit. Never show the merge-reviewer the attack findings: it must not have seen the work.
 
@@ -57,12 +58,12 @@ Check findings directly against the code. Delegate genuinely independent questio
 After triage, add one `perf.py attack` row per attacker that ran (worker-routing, Recording):
 
 - Use `neon-high`, `sol-medium`, or the Claude tier for `--attacker`.
-- Count all reported findings in `found`. Count those that pass triage in `real`. Count real findings in `unique` if they appear only in this attacker's report for the round. Check the merge-reviewer's report too.
+- Count all reported findings in `found`. Count those that pass triage in `real`. A finding that holds but triage drops as too rare is not real. Count real findings in `unique` if they appear only in this attacker's report for the round. Check the merge-reviewer's report too.
 - Use the exact task of the PR round for `--task`. Omit the row for an attacker with status `skipped`, `failed` or `timeout`.
 
 ## Why it stays
 
-Owner, 2026-11-17: "we'll keep the attackers." In a 10-pull-request trial, 72% to 100% of each reviewer's findings were real. Owner, 2026-12-10: the attack rows show which attacker finds more.
+Owner, 2026-11-17: "we'll keep the attackers." In a 10-pull-request trial, 72% to 100% of each reviewer's findings were real. Owner, 2026-12-10: the attack rows show which attacker finds more. Owner, 2026-12-17: tightened, not dropped. Attackers found 77 of 98 real findings that merge-reviewer missed, but late rounds filled the list of 5 with operator misuse and timing cases.
 
 ## Test
 
