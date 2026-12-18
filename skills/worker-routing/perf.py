@@ -16,7 +16,7 @@ TIER_NAME = {v: k for k, v in MODELS.items()}  # "gpt-6.2-sol" -> "sol": a model
 def tier_name(model):
     return TIER_NAME.get(model, model.split("-")[0])
 EFFORTS = ["low", "medium", "high", "xhigh", "max", "unknown"]
-TYPES = ["audit", "design", "frontend", "merge", "cleanup", "coding", "bug-diagnosis", "harness-build", "device-run", "harness-fix", "review", "pre-pr", "attack", "fact-check"]
+TYPES = ["audit", "design", "frontend", "merge", "cleanup", "coding", "bug-diagnosis", "harness-build", "device-run", "harness-fix", "review", "pre-pr", "attack", "fact-check", "media-check"]
 LEGACY_TYPES = ["hosted-harness"]  # pre-split rows; readable in stats, not accepted by add/route
 PLATFORMS = ["ios", "android", "both", "none"]
 OUTCOMES = ["pass", "partial", "fail"]
@@ -154,6 +154,8 @@ def ladder_for(a, tried):
         ladder = ATTACKERS if claude else []
     elif a.type == "frontend":
         ladder = CLAUDE if claude else ASTRA
+    elif a.type == "media-check":
+        ladder = ASTRA  # only Astra reads video and audio
     elif a.type in CLAUDE_ONLY:
         ladder = CLAUDE if claude else []
     elif a.type == "design":
@@ -218,7 +220,7 @@ def route(rows, a):
         costs[idx] = minutes/accepted if accepted else math.inf
     if i in costs and a.type not in ("review", "pre-pr", "frontend", "attack"):
         # A faster model of another quota pool must not jump the owner's pool order.
-        pool = next(p for p in (NEON, SOL, CLAUDE) if ladder[i] in p)
+        pool = next(p for p in (NEON, SOL, CLAUDE, ASTRA) if ladder[i] in p)
         i = min((x for x in costs if ladder[x] in pool), key=costs.get)
         why.append(f"estimated {costs[i]:.1f} min/clean pass")
     print(f"route: {ladder[i]} ({'; '.join(why)})")
