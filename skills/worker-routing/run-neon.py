@@ -111,19 +111,20 @@ def close_abandoned(name, report):
             time.sleep(ABANDONED / 10)
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                # Herdr can answer slowly, and a runner that rejoins meanwhile needs the lock.
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                now = session(name)
+                if now["state"] == "finished" or now["state"] == "live" and (now.get("labels") or {}).get("report") != digest(report):
+                    return
+                progress = (now.get("status"), now.get("status_ms"), hc("read", name).stdout)
+                if progress != seen:
+                    seen, changed = progress, time.time()
+                elif now["state"] == "live" and time.time() - changed > ABANDONED:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    close(name)  # the next pass confirms it, or tries again
+                    fcntl.flock(lock, fcntl.LOCK_UN)
             except BlockingIOError:
                 seen = None
-                continue
-            now = session(name)
-            if now["state"] == "finished" or now["state"] == "live" and (now.get("labels") or {}).get("report") != digest(report):
-                return
-            progress = (now.get("status"), hc("read", name).stdout)
-            if progress != seen:
-                seen, changed = progress, time.time()
-            elif now["state"] == "live" and time.time() - changed > ABANDONED:
-                close(name)
-                return
-            fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 def watch(name, checkout, report):

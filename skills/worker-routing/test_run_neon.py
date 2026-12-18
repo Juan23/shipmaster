@@ -32,7 +32,10 @@ elif sys.argv[1] == "keys":
     sys.exit((home / "keys-fail").exists())
 elif sys.argv[1] == "read":
     print((home / "screen").read_text() or (home / "dialog").read_text())
+elif sys.argv[1] == "kill":
+    (home / "killed").touch()
 elif sys.argv[1] == "rm":
+    (home / "killed").unlink()  # Herdr removes only an ended session
     live.unlink()
 '''
 IDLE, WORKING = {"state": "idle"}, {"state": "working"}
@@ -57,10 +60,10 @@ class RunNeon(unittest.TestCase):
         hc.write_text(FAKE_HC)
         hc.chmod(0o755)
 
-    def run_neon(self, *steps, report=None, abandoned="600"):
+    def run_neon(self, *steps, report=None, abandoned="600", stall="1"):
         (self.home / "script.json").write_text(json.dumps(steps))
         env = {**os.environ, "PATH": f"{self.home}:{os.environ['PATH']}", "FAKE_HC": str(self.home), "FAKE_REPLY": str(self.reply),
-               "RUN_NEON_POLL": "0.01", "RUN_NEON_STALL": "1", "RUN_NEON_ABANDONED": abandoned}
+               "RUN_NEON_POLL": "0.01", "RUN_NEON_STALL": stall, "RUN_NEON_ABANDONED": abandoned}
         return subprocess.run([sys.executable, str(RUNNER), str(self.checkout), str(self.brief), str(report or self.reply)],
                               capture_output=True, text=True, env=env, timeout=60)
 
@@ -205,7 +208,7 @@ class RunNeon(unittest.TestCase):
 
     def wait_until_closed(self):
         deadline = time.time() + 15
-        while not self.calls("rm"):
+        while (self.home / "live").exists():
             self.assertLess(time.time(), deadline, "the session is still open")
             time.sleep(0.05)
 
@@ -220,7 +223,7 @@ class RunNeon(unittest.TestCase):
         self.assertEqual(len(json.loads((self.home / "script.json").read_text())), 1, "closed before the work stopped")
 
     def test_a_watched_session_is_not_abandoned(self):
-        result = self.run_neon(IDLE, *[WORKING] * 12, DONE, abandoned="0.2")
+        result = self.run_neon(IDLE, *[dict(WORKING, ms=1)] * 20, DONE, abandoned="0.2", stall="30")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 

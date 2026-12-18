@@ -29,7 +29,7 @@ When the owner asks to use the m1 or m1air, run Claude workers there as Herdr se
      ssh m1air "zsh -lc '~/.claude/skills/worker-routing/run-neon.py <worktree> /Users/Juan/Projects/worker-replies/<worker>-brief.md /Users/Juan/Projects/worker-replies/<worker>.md <medium|high>'"
      ```
 
-  3. On exit 2, use `hc read m1air/<name>` and `hc keys m1air/<name> ...` with the name it prints, then run the call again.
+  3. On exit 2, follow the message it prints, with `m1air/<name>` in place of `<name>` in each `hc` command, then run the call again.
 - PR reviews stay here as `merge-reviewer`.
 - Bring the code back: push the worker's branch from the m1air with `hc exec --on m1air 'git -C <worktree> push -u origin <branch>'`, then fetch it here and check it as usual.
 - For Claude workers on the m1air, say in the note that ktok is unknown. Get Sol ktok from its log.
