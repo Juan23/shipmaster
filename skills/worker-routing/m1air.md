@@ -21,6 +21,15 @@ When the owner asks to use the m1 or m1air, run Claude workers there as Herdr se
      ```
 
   3. When the call ends, read the last `agent_message` with `ssh m1air 'tail -5 /Volumes/ExternalSSD/claude-work/<worker>.log'`. Sol ktok is the sum of `input_tokens` and `output_tokens` over its `turn.completed` events, in thousands.
+- For Neon, run `run-neon.py` on the m1air, because it uses the Herdr there. It closes agy at the end. Never start agy there with `hc run`.
+  1. Make the reply folder as above. Copy the brief with `scp <brief file> m1air:/Users/Juan/Projects/worker-replies/<worker>-brief.md`.
+  2. Start this Bash call here in the background. It prints the report.
+
+     ```bash
+     ssh m1air "zsh -lc '~/.claude/skills/worker-routing/run-neon.py <worktree> /Users/Juan/Projects/worker-replies/<worker>-brief.md /Users/Juan/Projects/worker-replies/<worker>.md <medium|high>'"
+     ```
+
+  3. On exit 2, use `hc read m1air/<name>` and `hc keys m1air/<name> ...` with the name it prints, then run the call again.
 - PR reviews stay here as `merge-reviewer`.
 - Bring the code back: push the worker's branch from the m1air with `hc exec --on m1air 'git -C <worktree> push -u origin <branch>'`, then fetch it here and check it as usual.
 - For Claude workers on the m1air, say in the note that ktok is unknown. Get Sol ktok from its log.

@@ -5,11 +5,13 @@ Usage: run-neon.py <checkout> <brief file> <report file> [medium|high]
 Approves edits inside the checkout, the report file and Neon's own step list. Any other request stays open for the orchestrator.
 Exit: 0 report printed and session closed; 1 session ended early or Herdr did not answer; 2 needs the orchestrator, then run the same command again to rejoin;
 124 no progress for 30 minutes, session closed.
+A session that no runner watches closes after 30 minutes without progress, so an unanswered question cannot leave agy open.
 """
 import fcntl, hashlib, json, os, pathlib, re, subprocess, sys, time
 
 POLL = float(os.getenv("RUN_NEON_POLL", "5"))
 STALL = float(os.getenv("RUN_NEON_STALL", "1800"))
+ABANDONED = float(os.getenv("RUN_NEON_ABANDONED", "1800"))
 IDLE_POLLS = 6
 # agy's safety check ends or blocks the run on these shapes, even for allowed commands.
 RULES = """
@@ -33,13 +35,16 @@ def session(name):
 
 def may_approve(message, screen, checkout, report):
     """Judges the dialog that is on the screen now: the status can be old, and it cuts long paths."""
-    _, found, dialog = f"\n{screen}\n".rpartition("\nReason: ")
+    above, found, dialog = f"\n{screen}\n".rpartition("\nReason: ")
     if not found:
         return False
     if message == "Approve UpdateSteps: tool:update_steps":
         return dialog.startswith("Tool call update_steps requires confirmation")
     shown = re.fullmatch(r"Approve Edit: \w+: (/.+?)…?", message)
     target = re.match(r"Tool call (?:edit|write)_file requires confirmation *\n *(/.+?) +[+-]\d+(?: -\d+)? *\n", dialog)
+    if dialog.startswith("outside workspace"):
+        # This dialog names the file above the diff. Diff lines are indented, so text in the file cannot pose as the path.
+        target = re.search(r"\n(/.+?) +[+-]\d+(?: -\d+)? *(?:\n(?: .*)?)*\Z", above)
     if not shown or not target or not target[1].startswith(shown[1]):
         return False
     path = pathlib.Path(target[1]).resolve()
@@ -63,6 +68,8 @@ def launch(name, checkout, report, effort):
                  "agy", "--model", f"gemini-4-neon-{effort}", "--mode", "accept-edits", "--sandbox")
     if started.returncode:
         sys.exit(f"run-neon: Herdr did not start Neon: {started.stderr or started.stdout}")
+    subprocess.Popen([sys.executable, __file__, "--close-abandoned", name, str(report)], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def send_brief(name, checkout, task):
@@ -94,6 +101,29 @@ def send_brief(name, checkout, task):
 def close(name):
     hc("kill", name)
     hc("rm", name)
+
+
+def close_abandoned(name, report):
+    """Runs beside the session until it ends. The report lock shows whether a runner watches it."""
+    seen, changed = None, time.time()
+    with open(f"{report}.lock", "w") as lock:
+        while True:
+            time.sleep(ABANDONED / 10)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                seen = None
+                continue
+            now = session(name)
+            if now["state"] == "finished" or now["state"] == "live" and (now.get("labels") or {}).get("report") != digest(report):
+                return
+            progress = (now.get("status"), hc("read", name).stdout)
+            if progress != seen:
+                seen, changed = progress, time.time()
+            elif now["state"] == "live" and time.time() - changed > ABANDONED:
+                close(name)
+                return
+            fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 def watch(name, checkout, report):
@@ -138,6 +168,8 @@ def watch(name, checkout, report):
 
 
 def main():
+    if sys.argv[1:2] == ["--close-abandoned"]:
+        return close_abandoned(sys.argv[2], pathlib.Path(sys.argv[3]))
     if len(sys.argv) not in (4, 5) or sys.argv[4:] not in ([], ["medium"], ["high"]):
         sys.exit(__doc__)
     checkout, brief, report = (pathlib.Path(p).resolve() for p in sys.argv[1:4])
