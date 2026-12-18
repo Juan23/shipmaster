@@ -1,4 +1,4 @@
-import fcntl, json, os, pathlib, subprocess, sys, tempfile, unittest
+import fcntl, json, os, pathlib, subprocess, sys, tempfile, time, unittest
 
 RUNNER = pathlib.Path(__file__).with_name("run-neon.py")
 # Plays back the statuses in $FAKE_HC/script.json, one per `hc get`; "write-reply" also writes the worker's report.
@@ -32,7 +32,10 @@ elif sys.argv[1] == "keys":
     sys.exit((home / "keys-fail").exists())
 elif sys.argv[1] == "read":
     print((home / "screen").read_text() or (home / "dialog").read_text())
+elif sys.argv[1] == "kill":
+    (home / "killed").touch()
 elif sys.argv[1] == "rm":
+    (home / "killed").unlink()  # Herdr removes only an ended session
     live.unlink()
 '''
 IDLE, WORKING = {"state": "idle"}, {"state": "working"}
@@ -57,10 +60,10 @@ class RunNeon(unittest.TestCase):
         hc.write_text(FAKE_HC)
         hc.chmod(0o755)
 
-    def run_neon(self, *steps, report=None):
+    def run_neon(self, *steps, report=None, abandoned="600", stall="1"):
         (self.home / "script.json").write_text(json.dumps(steps))
         env = {**os.environ, "PATH": f"{self.home}:{os.environ['PATH']}", "FAKE_HC": str(self.home), "FAKE_REPLY": str(self.reply),
-               "RUN_NEON_POLL": "0.01", "RUN_NEON_STALL": "1"}
+               "RUN_NEON_POLL": "0.01", "RUN_NEON_STALL": stall, "RUN_NEON_ABANDONED": abandoned}
         return subprocess.run([sys.executable, str(RUNNER), str(self.checkout), str(self.brief), str(report or self.reply)],
                               capture_output=True, text=True, env=env, timeout=60)
 
@@ -85,6 +88,21 @@ class RunNeon(unittest.TestCase):
                 (self.home / "screen").write_text(f"Reason: Tool call {dialog.format(path)}\n  1  + x\n")
                 steps = (IDLE, cut) if code else (IDLE, cut, WORKING, DONE)
                 self.assertEqual(self.run_neon(*steps).returncode, code)
+
+    def test_the_report_is_approved_when_agy_calls_it_outside_the_workspace(self):
+        other = self.home / "other.md"
+        for path, code in ((self.reply, 0), (other, 2)):
+            with self.subTest(path=path):
+                (self.home / "live").unlink(missing_ok=True)
+                self.reply.unlink(missing_ok=True)
+                # The added text names the report too, and must not count as the target.
+                (self.home / "screen").write_text(f"Create file\n────\n\n{path}  +2\n  1  + # Report\n  2  +\n           {self.reply}  +1\n"
+                                                  "Reason: outside workspace\n\nAllow creation of this file?\n")
+                ask = blocked(f"Approve Edit: Write: {path}")
+                steps = (IDLE, ask) if code else (IDLE, ask, WORKING, DONE)
+                (self.home / "calls").unlink(missing_ok=True)
+                self.assertEqual(self.run_neon(*steps).returncode, code)
+                self.assertEqual(len(self.calls("keys")), 0 if code else 1)
 
     def test_an_old_request_does_not_approve_the_dialog_now_on_the_screen(self):
         (self.home / "screen").write_text("Reason: High risk: shell command\nRequesting permission for:\n   git push\n")
@@ -187,6 +205,26 @@ class RunNeon(unittest.TestCase):
         result = self.run_neon(IDLE, WORKING)
         self.assertEqual(result.returncode, 124, result.stdout + result.stderr)
         self.assertEqual(len(self.calls("rm")), 1)
+
+    def wait_until_closed(self):
+        deadline = time.time() + 15
+        while (self.home / "live").exists():
+            self.assertLess(time.time(), deadline, "the session is still open")
+            time.sleep(0.05)
+
+    def test_a_question_nobody_answers_closes_the_session(self):
+        self.assertEqual(self.run_neon(IDLE, blocked("Approve Bash: npm ci"), abandoned="0.5").returncode, 2)
+        self.wait_until_closed()
+
+    def test_an_answered_session_stays_open_while_it_works(self):
+        self.assertEqual(self.run_neon(IDLE, blocked("Approve Bash: npm ci"), abandoned="1").returncode, 2)
+        (self.home / "script.json").write_text(json.dumps([{"state": "working", "msg": f"step {n}"} for n in range(15)]))
+        self.wait_until_closed()
+        self.assertEqual(len(json.loads((self.home / "script.json").read_text())), 1, "closed before the work stopped")
+
+    def test_a_watched_session_is_not_abandoned(self):
+        result = self.run_neon(IDLE, *[dict(WORKING, ms=1)] * 20, DONE, abandoned="0.2", stall="30")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

@@ -55,7 +55,7 @@ For Neon use an isolated checkout under Herdr, because headless agy cannot edit 
 
     ./run-neon.py "$checkout" "$brief_file" "$report_file" "$effort"
 
-It approves edits inside the checkout only and prints Neon's report. On exit 2, answer Neon's request as it says: approve only what the task needs, and run the same command again. Neon can run git and gh, so check that it made no commit or push. After a review, also check that `git status` in the checkout is clean.
+It approves only edits inside the checkout and the report itself, and prints Neon's report. On exit 2, answer Neon's request as it says: approve only what the task needs, and run the same command again. A session left without progress closes after 30 to 40 minutes. If its report file exists, read it. If not, the same command starts the job again. Neon can run git and gh, so check that it made no commit or push. After a review, also check that `git status` in the checkout is clean.
 
 Include “Do not commit.” State scope, standards to read, acceptance criteria and authority. For logic require the tdd skill before edits and evidence of the expected failure then passing test. For Claude workers use the matching Agent type. Review diffs and evidence. Reuse valid proof for the same inputs, revision and environment. Recheck changed, incomplete or doubtful evidence. Exit 124 means silence, classify the cause. Skip a cancelled 143 with the wrapper signal marker. After a sandbox refusal, record env and retry once excluding the refused operation if feasible.
 
