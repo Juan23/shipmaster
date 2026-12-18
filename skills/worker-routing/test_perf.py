@@ -47,6 +47,10 @@ class Route(unittest.TestCase):
     def test_design_frontend_and_sandbox_limited_workers_use_the_claude_ladder(self):
         self.assert_worker_ladder(["design", "frontend", "merge", "device-run", "harness-fix"], CLAUDE)
 
+    def test_media_checks_go_only_to_astra_because_no_other_tier_reads_video(self):
+        self.assertEqual(routed([], "media-check", 2), "astra-medium")
+        self.assertEqual(routed([], "media-check", 2, after=perf.ASTRA), "none")
+
     def test_builders_spend_sol_then_claude_and_never_neon(self):
         self.assert_worker_ladder(["cleanup", "coding", "bug-diagnosis", "harness-build"], SOL + CLAUDE)
 

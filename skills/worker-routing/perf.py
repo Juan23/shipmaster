@@ -16,7 +16,7 @@ TIER_NAME = {v: k for k, v in MODELS.items()}  # "gpt-6.2-sol" -> "sol": a model
 def tier_name(model):
     return TIER_NAME.get(model, model.split("-")[0])
 EFFORTS = ["low", "medium", "high", "xhigh", "max", "unknown"]
-TYPES = ["audit", "design", "frontend", "merge", "cleanup", "coding", "bug-diagnosis", "harness-build", "device-run", "harness-fix", "review", "pre-pr", "attack", "fact-check"]
+TYPES = ["audit", "design", "frontend", "merge", "cleanup", "coding", "bug-diagnosis", "harness-build", "device-run", "harness-fix", "review", "pre-pr", "attack", "fact-check", "media-check"]
 LEGACY_TYPES = ["hosted-harness"]  # pre-split rows; readable in stats, not accepted by add/route
 PLATFORMS = ["ios", "android", "both", "none"]
 OUTCOMES = ["pass", "partial", "fail"]
@@ -154,6 +154,8 @@ def ladder_for(a, tried):
         ladder = ATTACKERS if claude else []
     elif a.type == "frontend":
         ladder = CLAUDE if claude else ASTRA
+    elif a.type == "media-check":
+        ladder = ASTRA  # only Astra reads video and audio
     elif a.type in CLAUDE_ONLY:
         ladder = CLAUDE if claude else []
     elif a.type == "design":
