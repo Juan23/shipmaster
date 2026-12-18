@@ -190,7 +190,7 @@ def main():
         sys.exit("run-neon: Herdr does not answer")
     if current["state"] != "live":
         if report.exists():
-            print(f"run-neon: {report} already exists, use a new report path")
+            print(f"run-neon: {report} already exists. If it is from this job, read it: the job is finished. For a new job, use a new report path")
             return 2
         launch(name, checkout, report, (sys.argv[4:] or ["medium"])[0])
         current = {"labels": {"brief": "pending"}}
