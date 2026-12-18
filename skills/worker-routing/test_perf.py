@@ -51,6 +51,10 @@ class Route(unittest.TestCase):
         self.assertEqual(routed([], "media-check", 2), "astra-medium")
         self.assertEqual(routed([], "media-check", 2, after=perf.ASTRA), "none")
 
+    def test_media_check_still_routes_once_astra_has_timed_runs(self):
+        timed = [dict(row("astra", "medium", "media-check", 2), wall_min=5)] * 5
+        self.assertEqual(routed(timed, "media-check", 2), "astra-medium")
+
     def test_builders_spend_sol_then_claude_and_never_neon(self):
         self.assert_worker_ladder(["cleanup", "coding", "bug-diagnosis", "harness-build"], SOL + CLAUDE)
 

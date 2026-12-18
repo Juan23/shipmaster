@@ -220,7 +220,7 @@ def route(rows, a):
         costs[idx] = minutes/accepted if accepted else math.inf
     if i in costs and a.type not in ("review", "pre-pr", "frontend", "attack"):
         # A faster model of another quota pool must not jump the owner's pool order.
-        pool = next(p for p in (NEON, SOL, CLAUDE) if ladder[i] in p)
+        pool = next(p for p in (NEON, SOL, CLAUDE, ASTRA) if ladder[i] in p)
         i = min((x for x in costs if ladder[x] in pool), key=costs.get)
         why.append(f"estimated {costs[i]:.1f} min/clean pass")
     print(f"route: {ladder[i]} ({'; '.join(why)})")
