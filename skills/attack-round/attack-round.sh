@@ -1,12 +1,12 @@
 #!/bin/bash
-# Attack round: agy (Neon) by default, or Codex (Sol) with --only codex, reviews the committed branch read-only,
+# Attack round: agy (Helium) by default, or Codex (Sol) with --only codex, reviews the committed branch read-only,
 # alongside the Claude merge-reviewer. Finishes within the ping limit plus the time limit, with whatever arrived.
 # Usage: attack-round.sh --base <ref> [--out <dir>] [--only codex|agy]
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CODEX_BIN="${CODEX_BIN:-codex}"
 AGY_BIN="${AGY_BIN:-agy}"
-AGY_MODEL=gemini-4-neon-high
+AGY_MODEL="${AGY_MODEL:-gemini-helium-high}"
 LIMIT="${ATTACK_LIMIT:-1200}"
 PING_LIMIT="${PING_LIMIT:-120}"
 TIMED_OUT=142 # exit status of a process killed by the perl alarm (128 + SIGALRM)

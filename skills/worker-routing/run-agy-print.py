@@ -70,7 +70,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("brief_file")
     ap.add_argument("out_file")
-    ap.add_argument("--model", default="gemini-4-neon-high")
+    ap.add_argument("--model", default="gemini-helium-high")
     ap.add_argument("--budget", type=int, default=900)
     ap.add_argument("--stall", type=int, default=300)
     args = ap.parse_args()

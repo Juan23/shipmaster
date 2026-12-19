@@ -73,7 +73,7 @@ behavior="${FAKE_AGY:-ok}"
 while [ $# -gt 0 ]; do
   case "$1" in -p) prompt="$2"; shift 2;; --mode) mode="$2"; shift 2;; --model) model="$2"; shift 2;; --print-timeout) timeout="$2"; shift 2;; --output-format) format="$2"; shift 2;; *) exit 2;; esac
 done
-[ "$mode" = accept-edits ] && [ "$model" = gemini-4-neon-high ] || exit 2
+[ "$mode" = accept-edits ] && [ "$model" = "${FAKE_AGY_MODEL:-gemini-helium-high}" ] || exit 2
 if [[ "$prompt" == *"Reply with just: pong"* ]]; then
   [ "$timeout" = 60s ] || exit 2
   [ "$behavior" = quota ] && { echo "You've hit your usage limit." >&2; exit 1; }
@@ -214,6 +214,9 @@ grep -q keep "$T/out-shared/merge-reviewer.err" && pass "a shared output folder 
 env FAKE_CODEX=quota "$SCRIPT" --only codex --base HEAD~1 --out "$T/out-reuse" > /dev/null 2>&1
 F="$T/out-reuse/findings.md"
 grep -q "codex: skipped" "$F" && ! grep -q "CODEX finding" "$F" && pass "a reused output folder shows no earlier answers" || fail "earlier answers leaked into a reused folder"
+
+run agy-neon agy AGY_MODEL=gemini-4-neon-high FAKE_AGY_MODEL=gemini-4-neon-high
+grep -q "^- agy: done$" "$T/out-agy-neon/findings.md" && pass "AGY_MODEL runs Neon when the route gives it" || fail "AGY_MODEL did not select Neon"
 
 run agy-no-quota agy FAKE_AGY=quota
 F="$T/out-agy-no-quota/findings.md"

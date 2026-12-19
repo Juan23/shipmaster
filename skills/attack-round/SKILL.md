@@ -1,6 +1,6 @@
 ---
 name: attack-round
-description: Attack each code pull request round alongside merge-reviewer, until triage keeps no findings from a round, with agy (Neon) when available or with another model after a Neon build. Triage the findings, fix the real ones, and record who found them.
+description: Attack each code pull request round alongside merge-reviewer, until triage keeps no findings from a round, with agy (Helium, on trial) when available or with another model when it is not. Triage the findings, fix the real ones, and record who found them.
 ---
 
 # Attack round
@@ -16,9 +16,9 @@ Start the attacker and merge-reviewer at the same time. Limit the attack to read
 
 ## Who attacks (owner, 2026-12-11)
 
-Codex orchestrators skip this skill. Claude runs worker-routing usage.py and perf.py route --orchestrator claude --type attack --complexity <score>. Exclude unavailable tiers using --after. Neon never attacks its own build: after a Neon build, pass `--after neon-medium neon-high` and run the tier that route gives. Honor the enabled list on every attempt. Select Neon with --only agy, Sol medium with --only codex, or the routed Claude agent. On failure record the worker outcome, exclude that tier and reroute to a fresh worker with a new output directory. Report an unavailable round if no worker is eligible. Record each worker with perf.py add separately from the triage counts.
+Codex orchestrators skip this skill. Claude runs worker-routing usage.py and perf.py route --orchestrator claude --type attack --complexity <score>. Exclude unavailable tiers using --after. Neon never attacks its own build: after a Neon build, pass `--after neon-medium neon-high` and run the tier that route gives. Honor the enabled list on every attempt. Select Helium with --only agy, Neon with AGY_MODEL=gemini-4-neon-high and --only agy, Sol medium with --only codex, or the routed Claude agent. On failure record the worker outcome, exclude that tier and reroute to a fresh worker with a new output directory. Report an unavailable round if no worker is eligible. Record each worker with perf.py add separately from the triage counts.
 
-When agy is `skipped`, `failed` or `timeout`, also tell the owner its status line and the path to its `*.err` file. Neon must be fixed so it can attack again. Only the owner adds a command to agy's `permissions.allow` list.
+When agy is `skipped`, `failed` or `timeout`, also tell the owner its status line and the path to its `*.err` file. agy must be fixed so it can attack again. Only the owner adds a command to agy's `permissions.allow` list.
 
 ## Run: agy or Codex
 
@@ -28,13 +28,13 @@ Run this in the background from the branch's checkout. Allow up to two minutes f
 ~/.claude/skills/attack-round/attack-round.sh --base origin/main --out "$SCRATCH/attack-round"
 ```
 
-- Use `--only codex` for Sol alone. Use `--only agy` to select Neon explicitly.
+- Use `--only codex` for Sol alone. Use `--only agy` to select Helium explicitly, and set `AGY_MODEL=gemini-4-neon-high` to run Neon instead.
 - Use one round at a time per `--out` folder. The script holds `<out>/.lock` during the round. A second run exits 2. Delete the lock only if no round is running. If a stopped round leaves a worktree, use the `git worktree remove -f -f` command from the error.
 - Stop a background round with TERM (`kill <pid>`). The script stops the attacker and removes its worktree.
 - Each attacker runs in its own throwaway worktree at the branch's commit, deleted at the end, also when the round is stopped.
 - Codex runs `gpt-6.2-sol` at medium effort in its read-only sandbox.
-- agy runs `gemini-4-neon-high` with `--mode accept-edits`. Use its no-write prompt in the throwaway worktree. A write attempt ends the run with no output. Plan mode tries to write `implementation_plan.md` into agy's brain folder. Headless mode denies that write and the run ends with no output.
-- The script pings the selected attacker first. The last line of `codex exec ... "Reply with just: pong"` or `agy -p "Reply with just: pong" --model gemini-4-neon-high --mode accept-edits --print-timeout 60s` must be `pong`. A failed ping skips the attacker.
+- agy runs `gemini-helium-high` with `--mode accept-edits`. Use its no-write prompt in the throwaway worktree. A write attempt ends the run with no output. Plan mode tries to write `implementation_plan.md` into agy's brain folder. Headless mode denies that write and the run ends with no output.
+- The script pings the selected attacker first. The last line of `codex exec ... "Reply with just: pong"` or `agy -p "Reply with just: pong" --model gemini-helium-high --mode accept-edits --print-timeout 60s` must be `pong`. A failed ping skips the attacker.
 - The default limit is 20 minutes for the review (`ATTACK_LIMIT` in seconds) and two minutes for the ping (`PING_LIMIT`). At the limit, the script stops the attacker and its child processes.
 - The `--out` folder holds `findings.md` with one status line (`done`, `timeout`, `failed` or `skipped`) and a section for the answer if present.
 - An answer that ends with `ATTACK DONE` is `done`. If that line is missing, the script reports `failed` and keeps the answer in `<attacker>.md`.
@@ -57,9 +57,13 @@ Check findings directly against the code. Delegate genuinely independent questio
 
 After triage, add one `perf.py attack` row per attacker that ran (worker-routing, Recording):
 
-- Use `neon-high`, `sol-medium`, or the Claude tier for `--attacker`.
+- Use `helium-high`, `neon-high`, `sol-medium`, or the Claude tier for `--attacker`.
 - Count all reported findings in `found`. Count those that pass triage in `real`. A finding that holds but triage drops as too rare is not real. Count real findings in `unique` if they appear only in this attacker's report for the round. Check the merge-reviewer's report too.
 - Use the exact task of the PR round for `--task`. Omit the row for an attacker with status `skipped`, `failed` or `timeout`.
+
+## Helium trial (owner, 2026-12-19)
+
+Helium attacks in place of Neon to save the shared agy quota. After 10 Helium rounds, compare its line under Attackers in `perf.py stats` with Neon's (1.6 real findings per round, 90% real) and tell the owner.
 
 ## Why it stays
 
@@ -67,7 +71,7 @@ Owner, 2026-11-17: "we'll keep the attackers." In a 10-pull-request trial, 72% t
 
 ## Test
 
-Run `bash skills/attack-round/test-attack-round.sh` from the checkout. Fake codex and agy binaries check the Neon default, both `--only` choices, agy's model and mode, and Sol's read-only sandbox. The tests also cover output folder locks, failed and hung pings, time limits, cancellation, failed reviews, output reuse, base refs with a slash, and rejection of uncommitted changes.
+Run `bash skills/attack-round/test-attack-round.sh` from the checkout. Fake codex and agy binaries check the Helium default, the Neon override, both `--only` choices, agy's model and mode, and Sol's read-only sandbox. The tests also cover output folder locks, failed and hung pings, time limits, cancellation, failed reviews, output reuse, base refs with a slash, and rejection of uncommitted changes.
 
 ## Revert
 

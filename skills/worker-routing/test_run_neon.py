@@ -60,11 +60,11 @@ class RunNeon(unittest.TestCase):
         hc.write_text(FAKE_HC)
         hc.chmod(0o755)
 
-    def run_neon(self, *steps, report=None, abandoned="600", stall="1"):
+    def run_neon(self, *steps, report=None, abandoned="600", stall="1", tier=()):
         (self.home / "script.json").write_text(json.dumps(steps))
         env = {**os.environ, "PATH": f"{self.home}:{os.environ['PATH']}", "FAKE_HC": str(self.home), "FAKE_REPLY": str(self.reply),
                "RUN_NEON_POLL": "0.01", "RUN_NEON_STALL": stall, "RUN_NEON_ABANDONED": abandoned}
-        return subprocess.run([sys.executable, str(RUNNER), str(self.checkout), str(self.brief), str(report or self.reply)],
+        return subprocess.run([sys.executable, str(RUNNER), str(self.checkout), str(self.brief), str(report or self.reply), *tier],
                               capture_output=True, text=True, env=env, timeout=60)
 
     def calls(self, command):
@@ -76,6 +76,21 @@ class RunNeon(unittest.TestCase):
         self.assertIn("tests pass", result.stdout)
         self.assertEqual([c[2:] for c in self.calls("keys")], [["enter"]])
         self.assertEqual(len(self.calls("rm")), 1)
+
+    def test_the_routed_tier_decides_which_model_runs(self):
+        for tier, model in (((), "gemini-4-neon-medium"), (("neon-high",), "gemini-4-neon-high"), (("helium-high",), "gemini-helium-high")):
+            with self.subTest(tier=tier):
+                self.reply.unlink(missing_ok=True)
+                (self.home / "calls").unlink(missing_ok=True)
+                self.assertEqual(self.run_neon(IDLE, WORKING, DONE, tier=tier).returncode, 0)
+                started = self.calls("run")[0]
+                self.assertEqual(started[started.index("--model") + 1], model)
+
+    def test_another_tier_does_not_join_a_live_session_and_take_its_report(self):
+        self.run_neon(IDLE, blocked("Approve Bash: npm ci"), tier=("helium-high",))
+        result = self.run_neon(WORKING, DONE, tier=("neon-high",))
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("tests pass", result.stdout)
 
     def test_a_shortened_path_is_judged_by_the_full_path_on_the_screen(self):
         cut = blocked(f"Approve Edit: Write: {self.checkout}/src/a…")

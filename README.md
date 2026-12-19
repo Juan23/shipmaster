@@ -2,8 +2,8 @@
 
 Claude Code skills for routing workers from a performance log and reviewing changes. Claude or Codex orchestrates. Claude gives final merge approval.
 
-- **attack-round** runs agy (Neon) when available on each code PR round alongside Claude's `merge-reviewer` until triage keeps no findings from a round, with another model when Neon is unavailable or built the change.
-- **worker-routing** picks a tier for each task and records worker outcomes. Sol builds. Neon reviews and checks facts.
+- **attack-round** runs agy (Helium, on trial) when available on each code PR round alongside Claude's `merge-reviewer` until triage keeps no findings from a round, with another model when agy is unavailable.
+- **worker-routing** picks a tier for each task and records worker outcomes. Sol builds. Helium does pre-PR reviews, checks facts and attacks. Neon audits.
 
 ## worker-routing
 

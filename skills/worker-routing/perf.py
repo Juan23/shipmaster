@@ -8,7 +8,7 @@ import argparse, collections, json, os, sys
 from datetime import date
 
 MODELS = {"astra": "gpt-6.3-astra", "haiku": "haiku-5.5", "sonnet": "sonnet-5.5", "opus": "opus-5.5",
-          "deepseek": "deepseek-v4.1-flash", "hydrogen": "hydrogen-gemini-4", "neon": "neon-gemini-4",
+          "deepseek": "deepseek-v4.1-flash", "hydrogen": "hydrogen-gemini-4", "neon": "neon-gemini-4", "helium": "helium-gemini",
           "sol": "gpt-6.2-sol", "kimi": "kimi-k3.1-pro", "glm": "glm-5.4"}  # retired tiers and shadow models too, so their rows still show in stats
 TIER_NAME = {v: k for k, v in MODELS.items()}  # "gpt-6.2-sol" -> "sol": a model id's first word is not always its tier
 
@@ -117,15 +117,17 @@ def stats(rows, a):
 
 
 # Owner rule (2026-12-14): Sol builds. Neon has the smallest quota, so it only reviews. Claude designs, reviews and is the last resort.
+# Owner rule (2026-12-19): Helium takes fact checks, pre-PR reviews and, on trial, attacks. It is not in the NEON pool, so a faster Neon cannot take them back.
+HELIUM = ["helium-high"]
 NEON = ["neon-medium", "neon-high"]
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
 CLAUDE = ["sonnet-high"] + OPUS
 SOL = ["sol-medium", "sol-high", "sol-xhigh"]
 ASTRA = ["astra-medium", "astra-high", "astra-xhigh"]
-TIERS = NEON + SOL + CLAUDE + ASTRA
+TIERS = HELIUM + NEON + SOL + CLAUDE + ASTRA
 # Merges, device runs and harness fixes need writes outside Sol's sandbox.
 CLAUDE_ONLY = ( "merge", "device-run", "harness-fix")
-ATTACKERS = ["neon-high", "sol-medium"] + CLAUDE
+ATTACKERS = HELIUM + ["neon-high", "sol-medium"] + CLAUDE
 # Tiers no longer routed: `--after` accepts and ignores them, so old commands keep working. Their rows still show in stats.
 RETIRED = {"haiku-high": None, "haiku-medium": None, "haiku-xhigh": None, "sonnet-medium": None,
            "deepseek-high": None, "hydrogen-medium": None, "opus-low": "sonnet-high",
@@ -147,9 +149,9 @@ def ladder_for(a, tried):
     if a.type == "review":
         ladder = ["sonnet-high" if a.complexity < 3 else "opus-medium"]
     elif a.type == "pre-pr":
-        ladder = ["neon-high"] + SOL
+        ladder = HELIUM + ["neon-high"] + SOL
     elif a.type == "fact-check":
-        ladder = ["neon-high"] + SOL + (CLAUDE if claude else [])
+        ladder = HELIUM + ["neon-high"] + SOL + (CLAUDE if claude else [])
     elif a.type == "attack":
         ladder = ATTACKERS if claude else []
     elif a.type == "frontend":
@@ -220,7 +222,7 @@ def route(rows, a):
         costs[idx] = minutes/accepted if accepted else math.inf
     if i in costs and a.type not in ("review", "pre-pr", "frontend", "attack"):
         # A faster model of another quota pool must not jump the owner's pool order.
-        pool = next(p for p in (NEON, SOL, CLAUDE, ASTRA) if ladder[i] in p)
+        pool = next(p for p in (HELIUM, NEON, SOL, CLAUDE, ASTRA) if ladder[i] in p)
         i = min((x for x in costs if ladder[x] in pool), key=costs.get)
         why.append(f"estimated {costs[i]:.1f} min/clean pass")
     print(f"route: {ladder[i]} ({'; '.join(why)})")
