@@ -74,7 +74,7 @@ def launch(name, checkout, report, tier):
 
 
 def send_brief(name, checkout, task):
-    """Waits until Neon is ready, then sends the task. Returns an exit code when Neon failed to start."""
+    """Waits until agy is ready, then sends the task. Returns an exit code when agy failed to start."""
     deadline = time.time() + 120
     while True:
         status = session(name).get("status") or {}
@@ -88,7 +88,7 @@ def send_brief(name, checkout, task):
         if time.time() > deadline:
             print(screen)
             close(name)
-            sys.exit("run-neon: Neon was not ready after 2 minutes")
+            sys.exit("run-neon: agy was not ready after 2 minutes")
         time.sleep(POLL)
     # Labelled before the send: a brief sent twice does more harm than one the orchestrator must send by hand.
     sent = hc("label", name, "brief=sent")
@@ -135,7 +135,7 @@ def watch(name, checkout, report):
         status = now.get("status") or {}
         state, message, screen = status.get("state"), status.get("msg") or "", hc("read", name).stdout
         if now["state"] == "finished":
-            print("run-neon: the Neon session ended early")
+            print("run-neon: the agy session ended early")
             return 1
         if state == "error":
             return failed(name, message)
