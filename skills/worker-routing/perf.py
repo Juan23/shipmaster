@@ -117,7 +117,7 @@ def stats(rows, a):
 
 
 # Owner rule (2026-12-14): Sol builds. Neon has the smallest quota, so it only reviews. Claude designs, reviews and is the last resort.
-# Owner rule (2026-12-19): Helium takes fact checks, pre-PR reviews and, on trial, attacks. It is not in the NEON pool, so a faster Neon cannot take them back.
+# Owner rule (2026-12-19): Helium takes fact checks, pre-PR reviews and, on trial, attacks, under both orchestrators. It is not in the NEON pool, so a faster Neon cannot take them back.
 HELIUM = ["helium-high"]
 NEON = ["neon-medium", "neon-high"]
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
@@ -153,7 +153,7 @@ def ladder_for(a, tried):
     elif a.type == "fact-check":
         ladder = HELIUM + ["neon-high"] + SOL + (CLAUDE if claude else [])
     elif a.type == "attack":
-        ladder = ATTACKERS if claude else []
+        ladder = ATTACKERS
     elif a.type == "frontend":
         ladder = CLAUDE if claude else ASTRA
     elif a.type == "media-check":

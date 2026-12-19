@@ -61,4 +61,8 @@ class Routing(unittest.TestCase):
         self.assertTrue(self.route('attack','--orchestrator','claude').startswith('route: helium-high'))
         self.assertTrue(self.route('attack','--orchestrator','claude','--after','helium-high').startswith('route: neon-high'))
         self.assertTrue(self.route('attack','--orchestrator','claude','--only','sol-medium').startswith('route: sol-medium'))
-        self.assertTrue(self.route('attack','--orchestrator','codex').startswith('route: none'))
+    def test_codex_attacks_fall_back_to_claude_like_claude_does(self):
+        for orchestrator in ('claude','codex'):
+            with self.subTest(orchestrator=orchestrator):
+                self.assertTrue(self.route('attack','--orchestrator',orchestrator).startswith('route: helium-high'))
+                self.assertTrue(self.route('attack','--orchestrator',orchestrator,'--after','helium-high','neon-high','sol-medium').startswith('route: sonnet-high'))
