@@ -45,13 +45,16 @@ Run this in the background from the branch's checkout. Allow up to two minutes f
 
 Use the tier `perf.py route --orchestrator <claude or codex> --type attack --only sonnet-high opus-medium opus-high opus-xhigh --complexity <the change's #.#>` gives. Claude spawns a new background subagent at that tier. The attacker is not merge-reviewer and has not seen the work. Its brief is `prompts/common.md` with `{{BASE}}` replaced by the base ref, plus the branch's checkout path. Save its answer as `findings.md` in the `--out` folder.
 
-Codex runs the same tier through the Claude CLI, via Herdr, from the branch's checkout. Write the brief to a file first. For `opus-medium`, use `--model opus --effort medium`:
+Codex runs the routed tier through the Claude CLI, via Herdr. Run this from the branch's checkout, with `$tier` set to the routed tier, `$out` to the absolute `--out` folder and `$brief_file` to the absolute path of the brief. The brief names `$out/wt-claude` as the checkout path:
 
 ```bash
-claude -p --agent sonnet-high --model sonnet --effort high --tools "Read,Grep,Glob,Bash" --permission-mode auto "$(cat "$brief_file")" < /dev/null > "$out/findings.md"
+git worktree add -q --detach "$out/wt-claude" HEAD
+(cd "$out/wt-claude" && perl -e 'alarm shift; exec @ARGV' 1200 claude -p --agent "$tier" --model "${tier%%-*}" --effort "${tier#*-}" --tools "Read,Grep,Glob,Bash" --permission-mode auto "$(cat "$brief_file")" < /dev/null > "$out/findings.md")
+echo "exit $?"
+git worktree remove -f -f "$out/wt-claude"
 ```
 
-An answer that does not end with `ATTACK DONE` is a failed round. After the run, check that `git status` in the checkout is clean.
+Exit 142 is a timeout at 20 minutes. Any other exit except 0, or an answer that does not end with `ATTACK DONE`, is a failed round. Use the fallback under Who attacks.
 
 ## Triage
 
