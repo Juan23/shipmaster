@@ -61,8 +61,16 @@ class Route(unittest.TestCase):
     def test_audits_spend_neon_then_sol_then_claude(self):
         self.assert_worker_ladder(["audit"], NEON + SOL + CLAUDE)
 
-    def test_fact_checks_start_on_neon_high(self):
-        self.assert_worker_ladder(["fact-check"], ["neon-high"] + SOL + CLAUDE)
+    def test_fact_checks_spend_helium_then_neon_then_sol_then_claude(self):
+        self.assert_worker_ladder(["fact-check"], ["helium-high", "neon-high"] + SOL + CLAUDE)
+
+    def test_pre_pr_reviews_spend_helium_then_neon_then_sol_and_never_claude(self):
+        self.assert_worker_ladder(["pre-pr"], ["helium-high", "neon-high"] + SOL)
+
+    def test_a_faster_neon_does_not_take_fact_checks_from_helium(self):
+        slow_helium = [dict(row("helium", "high", "fact-check"), wall_min=9)] * 5
+        fast_neon = [dict(row("neon", "high", "fact-check"), wall_min=3)] * 5
+        self.assertEqual(routed(slow_helium + fast_neon, "fact-check", 3), "helium-high")
 
     def test_a_faster_sol_does_not_jump_ahead_of_neon(self):
         slow_neon = [dict(row("neon", "medium", "audit"), wall_min=25)] * 5

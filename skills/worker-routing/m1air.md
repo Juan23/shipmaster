@@ -21,12 +21,12 @@ When the owner asks to use the m1 or m1air, run Claude workers there as Herdr se
      ```
 
   3. When the call ends, read the last `agent_message` with `ssh m1air 'tail -5 /Volumes/ExternalSSD/claude-work/<worker>.log'`. Sol ktok is the sum of `input_tokens` and `output_tokens` over its `turn.completed` events, in thousands.
-- For Neon, run `run-neon.py` on the m1air, because it uses the Herdr there. It closes agy at the end. Never start agy there with `hc run`.
+- For Helium or Neon, run `run-neon.py` on the m1air, because it uses the Herdr there. It closes agy at the end. Never start agy there with `hc run`.
   1. Make the reply folder as above. Copy the brief with `scp <brief file> m1air:/Users/Juan/Projects/worker-replies/<worker>-brief.md`.
   2. Start this Bash call here in the background. It prints the report.
 
      ```bash
-     ssh m1air "zsh -lc '~/.claude/skills/worker-routing/run-neon.py <worktree> /Users/Juan/Projects/worker-replies/<worker>-brief.md /Users/Juan/Projects/worker-replies/<worker>.md <medium|high>'"
+     ssh m1air "zsh -lc '~/.claude/skills/worker-routing/run-neon.py <worktree> /Users/Juan/Projects/worker-replies/<worker>-brief.md /Users/Juan/Projects/worker-replies/<worker>.md <neon-medium|neon-high|helium-high>'"
      ```
 
   3. On exit 2, follow the message it prints, with `m1air/<name>` in place of `<name>` in each `hc` command, then run the call again.

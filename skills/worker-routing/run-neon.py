@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Runs one Neon build or review in a live Herdr session, because headless agy cannot edit files.
+"""Runs one Neon or Helium job in a live Herdr session, because headless agy cannot edit files.
 
-Usage: run-neon.py <checkout> <brief file> <report file> [medium|high]
-Approves edits inside the checkout, the report file and Neon's own step list. Any other request stays open for the orchestrator.
+Usage: run-neon.py <checkout> <brief file> <report file> [neon-medium|neon-high|helium-high]
+Approves edits inside the checkout, the report file and the model's own step list. Any other request stays open for the orchestrator.
 Exit: 0 report printed and session closed; 1 session ended early or Herdr did not answer; 2 needs the orchestrator, then run the same command again to rejoin;
 124 no progress for 30 minutes, session closed.
 A session that no runner watches closes after 30 minutes without progress, so an unanswered question cannot leave agy open.
@@ -13,6 +13,7 @@ POLL = float(os.getenv("RUN_NEON_POLL", "5"))
 STALL = float(os.getenv("RUN_NEON_STALL", "1800"))
 ABANDONED = float(os.getenv("RUN_NEON_ABANDONED", "1800"))
 IDLE_POLLS = 6
+MODELS = {"neon-medium": "gemini-4-neon-medium", "neon-high": "gemini-4-neon-high", "helium-high": "gemini-helium-high"}
 # agy's safety check ends or blocks the run on these shapes, even for allowed commands.
 RULES = """
 Do not commit, push or open a pull request. Work only inside this folder.
@@ -63,11 +64,11 @@ def failed(name, message):
     return 2
 
 
-def launch(name, checkout, report, effort):
+def launch(name, checkout, report, tier):
     started = hc("run", "--bg", "--no-notify", "--no-parent", "--name", name, "--label", f"report={digest(report)}", "--label", "brief=pending", "--cwd", str(checkout),
-                 "agy", "--model", f"gemini-4-neon-{effort}", "--mode", "accept-edits", "--sandbox")
+                 "agy", "--model", MODELS[tier], "--mode", "accept-edits", "--sandbox")
     if started.returncode:
-        sys.exit(f"run-neon: Herdr did not start Neon: {started.stderr or started.stdout}")
+        sys.exit(f"run-neon: Herdr did not start {tier}: {started.stderr or started.stdout}")
     subprocess.Popen([sys.executable, __file__, "--close-abandoned", name, str(report)], start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -171,7 +172,8 @@ def watch(name, checkout, report):
 def main():
     if sys.argv[1:2] == ["--close-abandoned"]:
         return close_abandoned(sys.argv[2], pathlib.Path(sys.argv[3]))
-    if len(sys.argv) not in (4, 5) or sys.argv[4:] not in ([], ["medium"], ["high"]):
+    tier = (sys.argv[4:] or ["neon-medium"])[0]
+    if len(sys.argv) not in (4, 5) or tier not in MODELS:
         sys.exit(__doc__)
     checkout, brief, report = (pathlib.Path(p).resolve() for p in sys.argv[1:4])
     task = brief.read_text() + RULES.format(report=report)
@@ -192,7 +194,7 @@ def main():
         if report.exists():
             print(f"run-neon: {report} already exists. If it is from this job, read it: the job is finished. For a new job, use a new report path")
             return 2
-        launch(name, checkout, report, (sys.argv[4:] or ["medium"])[0])
+        launch(name, checkout, report, tier)
         current = {"labels": {"brief": "pending"}}
     # Still pending on a rejoin: an earlier runner stopped before it could send.
     if (current.get("labels") or {}).get("brief") == "pending" and (code := send_brief(name, checkout, task)):
