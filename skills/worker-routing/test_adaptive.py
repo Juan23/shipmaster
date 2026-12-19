@@ -58,5 +58,7 @@ class Routing(unittest.TestCase):
         row=self.add('medium','--events',str(events))
         self.assertIsNotNone(row['wall_min'])
     def test_attack_respects_allowed_pairs(self):
+        self.assertTrue(self.route('attack','--orchestrator','claude').startswith('route: helium-high'))
+        self.assertTrue(self.route('attack','--orchestrator','claude','--after','helium-high').startswith('route: neon-high'))
         self.assertTrue(self.route('attack','--orchestrator','claude','--only','sol-medium').startswith('route: sol-medium'))
         self.assertTrue(self.route('attack','--orchestrator','codex').startswith('route: none'))

@@ -117,7 +117,7 @@ def stats(rows, a):
 
 
 # Owner rule (2026-12-14): Sol builds. Neon has the smallest quota, so it only reviews. Claude designs, reviews and is the last resort.
-# Owner rule (2026-12-19): Helium takes fact checks and pre-PR reviews. It is not in the NEON pool, so a faster Neon cannot take them back.
+# Owner rule (2026-12-19): Helium takes fact checks, pre-PR reviews and, on trial, attacks. It is not in the NEON pool, so a faster Neon cannot take them back.
 HELIUM = ["helium-high"]
 NEON = ["neon-medium", "neon-high"]
 OPUS = ["opus-medium", "opus-high", "opus-xhigh"]
@@ -127,7 +127,7 @@ ASTRA = ["astra-medium", "astra-high", "astra-xhigh"]
 TIERS = HELIUM + NEON + SOL + CLAUDE + ASTRA
 # Merges, device runs and harness fixes need writes outside Sol's sandbox.
 CLAUDE_ONLY = ( "merge", "device-run", "harness-fix")
-ATTACKERS = ["neon-high", "sol-medium"] + CLAUDE
+ATTACKERS = HELIUM + ["neon-high", "sol-medium"] + CLAUDE
 # Tiers no longer routed: `--after` accepts and ignores them, so old commands keep working. Their rows still show in stats.
 RETIRED = {"haiku-high": None, "haiku-medium": None, "haiku-xhigh": None, "sonnet-medium": None,
            "deepseek-high": None, "hydrogen-medium": None, "opus-low": "sonnet-high",
