@@ -16,7 +16,7 @@ Start the attacker and merge-reviewer at the same time. Limit the attack to read
 
 ## Who attacks (owner, 2026-12-11)
 
-Codex orchestrators skip this skill. Claude runs worker-routing usage.py and perf.py route --orchestrator claude --type attack --complexity <score>. Exclude unavailable tiers using --after. Neon never attacks its own build: after a Neon build, pass `--after neon-medium neon-high` and run the tier that route gives. Honor the enabled list on every attempt. Select Helium with --only agy, Neon with AGY_MODEL=gemini-4-neon-high and --only agy, Sol medium with --only codex, or the routed Claude agent. On failure record the worker outcome, exclude that tier and reroute to a fresh worker with a new output directory. Report an unavailable round if no worker is eligible. Record each worker with perf.py add separately from the triage counts.
+Both orchestrators run this skill. Run worker-routing usage.py and perf.py route --orchestrator <claude or codex> --type attack --complexity <score>. Exclude unavailable tiers using --after. Neon never attacks its own build: after a Neon build, pass `--after neon-medium neon-high` and run the tier that route gives. Honor the enabled list on every attempt. Select Helium with --only agy, Neon with AGY_MODEL=gemini-4-neon-high and --only agy, Sol medium with --only codex, or the routed Claude agent. On failure record the worker outcome, exclude that tier and reroute to a fresh worker with a new output directory. Report an unavailable round if no worker is eligible. Record each worker with perf.py add separately from the triage counts.
 
 When agy is `skipped`, `failed` or `timeout`, also tell the owner its status line and the path to its `*.err` file. agy must be fixed so it can attack again. Only the owner adds a command to agy's `permissions.allow` list.
 
@@ -43,7 +43,15 @@ Run this in the background from the branch's checkout. Allow up to two minutes f
 
 ## Run: Claude
 
-Spawn a new background subagent at the tier `perf.py route --orchestrator claude --type attack --only sonnet-high opus-medium opus-high opus-xhigh --complexity <the change's #.#>` gives. It is not merge-reviewer and has not seen the work. Its brief is `prompts/common.md` with `{{BASE}}` replaced by the base ref, plus the branch's checkout path. Save its answer as `findings.md` in the `--out` folder.
+Use the tier `perf.py route --orchestrator <claude or codex> --type attack --only sonnet-high opus-medium opus-high opus-xhigh --complexity <the change's #.#>` gives. Claude spawns a new background subagent at that tier. The attacker is not merge-reviewer and has not seen the work. Its brief is `prompts/common.md` with `{{BASE}}` replaced by the base ref, plus the branch's checkout path. Save its answer as `findings.md` in the `--out` folder.
+
+Codex runs the same tier through the Claude CLI, via Herdr, from the branch's checkout. Write the brief to a file first. For `opus-medium`, use `--model opus --effort medium`:
+
+```bash
+claude -p --agent sonnet-high --model sonnet --effort high --tools "Read,Grep,Glob,Bash" --permission-mode auto "$(cat "$brief_file")" < /dev/null > "$out/findings.md"
+```
+
+An answer that does not end with `ATTACK DONE` is a failed round. After the run, check that `git status` in the checkout is clean.
 
 ## Triage
 
