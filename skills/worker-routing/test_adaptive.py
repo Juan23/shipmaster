@@ -30,6 +30,9 @@ class Routing(unittest.TestCase):
         self.assertTrue(self.route('review','--orchestrator','codex','--only','sol-high').startswith('route: none'))
         self.assertTrue(self.route('review','--orchestrator','codex').startswith('route: opus-medium'))
         self.assertTrue(self.route('coding','--orchestrator','codex','--only','opus-high').startswith('route: none'))
+        for kind in ('pre-pr','fact-check'):
+            self.assertTrue(self.route(kind,'--orchestrator','codex').startswith('route: helium-high'))
+            self.assertTrue(self.route(kind,'--orchestrator','codex','--after','helium-high','neon-high','sol-medium','sol-high','sol-xhigh').startswith('route: none'))
     def test_time_to_acceptance(self):
         for _ in range(5):
             self.add('medium','--wall-min','20')

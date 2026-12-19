@@ -86,6 +86,12 @@ class RunNeon(unittest.TestCase):
                 started = self.calls("run")[0]
                 self.assertEqual(started[started.index("--model") + 1], model)
 
+    def test_another_tier_does_not_join_a_live_session_and_take_its_report(self):
+        self.run_neon(IDLE, blocked("Approve Bash: npm ci"), tier=("helium-high",))
+        result = self.run_neon(WORKING, DONE, tier=("neon-high",))
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("tests pass", result.stdout)
+
     def test_a_shortened_path_is_judged_by_the_full_path_on_the_screen(self):
         cut = blocked(f"Approve Edit: Write: {self.checkout}/src/a…")
         edit, create = "edit_file requires confirmation\n{}  +5 -1", "write_file requires confirmation\n{}  +95"

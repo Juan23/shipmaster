@@ -65,7 +65,7 @@ def failed(name, message):
 
 
 def launch(name, checkout, report, tier):
-    started = hc("run", "--bg", "--no-notify", "--no-parent", "--name", name, "--label", f"report={digest(report)}", "--label", "brief=pending", "--cwd", str(checkout),
+    started = hc("run", "--bg", "--no-notify", "--no-parent", "--name", name, "--label", f"report={digest(report)}", "--label", f"tier={tier}", "--label", "brief=pending", "--cwd", str(checkout),
                  "agy", "--model", MODELS[tier], "--mode", "accept-edits", "--sandbox")
     if started.returncode:
         sys.exit(f"run-neon: Herdr did not start {tier}: {started.stderr or started.stdout}")
@@ -185,8 +185,9 @@ def main():
         print("run-neon: another runner already watches this job")
         return 2
     current = session(name)
-    if current["state"] == "live" and (current.get("labels") or {}).get("report") != digest(report):
-        print(f"run-neon: {name} is busy with another job in this checkout")
+    labels = current.get("labels") or {}
+    if current["state"] == "live" and (labels.get("report"), labels.get("tier")) != (digest(report), tier):
+        print(f"run-neon: {name} is busy with another job or tier in this checkout")
         return 2
     if current["state"] == "unknown":
         sys.exit("run-neon: Herdr does not answer")
