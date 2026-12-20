@@ -155,7 +155,7 @@ def ladder_for(a, tried):
     elif a.type == "attack":
         ladder = ATTACKERS
     elif a.type == "frontend":
-        ladder = CLAUDE if claude else ASTRA
+        ladder = ASTRA + (CLAUDE if claude else [])
     elif a.type == "media-check":
         ladder = ASTRA  # only Astra reads video and audio
     elif a.type in CLAUDE_ONLY:
