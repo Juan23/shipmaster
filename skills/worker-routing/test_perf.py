@@ -44,8 +44,12 @@ class Route(unittest.TestCase):
                 with self.subTest(type=type_, complexity=c):
                     self.assertEqual(routed([], type_, c, after=ladder), "none")
 
-    def test_design_frontend_and_sandbox_limited_workers_use_the_claude_ladder(self):
-        self.assert_worker_ladder(["design", "frontend", "merge", "device-run", "harness-fix"], CLAUDE)
+    def test_design_and_sandbox_limited_workers_use_the_claude_ladder(self):
+        self.assert_worker_ladder(["design", "merge", "device-run", "harness-fix"], CLAUDE)
+
+    def test_frontend_starts_with_astra_and_falls_back_to_claude(self):
+        self.assertEqual(routed([], "frontend", 3), "astra-medium")
+        self.assertEqual(routed([], "frontend", 3, after=perf.ASTRA), "sonnet-high")
 
     def test_media_checks_go_only_to_astra_because_no_other_tier_reads_video(self):
         self.assertEqual(routed([], "media-check", 2), "astra-medium")
@@ -79,7 +83,7 @@ class Route(unittest.TestCase):
 
     def test_workers_skip_only_the_tried_tiers(self):
         self.assertEqual(routed([], "coding", 3, after=["sol-medium", "opus-xhigh"]), "sol-high")
-        self.assertEqual(routed([], "frontend", 3, after=["opus-high", "opus-xhigh"]), "sonnet-high")
+        self.assertEqual(routed([], "design", 3, after=["opus-high", "opus-xhigh"]), "sonnet-high")
 
     def test_final_review_keeps_owner_threshold(self):
         self.assertEqual(routed([], "review", 2.9), "sonnet-high")

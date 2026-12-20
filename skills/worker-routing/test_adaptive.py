@@ -25,7 +25,7 @@ class Routing(unittest.TestCase):
         return self.cli('route','--complexity','3','--type',kind,*args).splitlines()[0]
     def test_roles(self):
         self.assertTrue(self.route('frontend','--orchestrator','codex').startswith('route: astra-medium'))
-        self.assertTrue(self.route('frontend','--orchestrator','claude').startswith('route: sonnet-high'))
+        self.assertTrue(self.route('frontend','--orchestrator','claude').startswith('route: astra-medium'))
         self.assertTrue(self.route('coding','--orchestrator','codex','--only','sol-high').startswith('route: sol-high'))
         self.assertTrue(self.route('review','--orchestrator','codex','--only','sol-high').startswith('route: none'))
         self.assertTrue(self.route('review','--orchestrator','codex').startswith('route: opus-medium'))
