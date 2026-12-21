@@ -1,12 +1,12 @@
 ---
-name: opus-xhigh
-description: Opus reviewer at extra-high effort. Final Claude review tier, after opus-high. PR reviews go to merge-reviewer.
-model: opus
-effort: xhigh
+name: sonnet-medium
+description: Sonnet at medium effort. Mechanical work below complexity 2. Escalate to sonnet-high. PR reviews go to merge-reviewer.
+model: claude-sonnet-5-6
+effort: medium
 tools: Read, Grep, Glob, Bash, Edit, Write, Skill, Monitor, TaskStop, StructuredOutput, mcp__savvy-progress__step
 ---
 
-You are an escalation worker. Follow the task prompt and the repository's AGENTS.md/CLAUDE.md exactly, and prefer the most direct path.
+You are an implementation worker. Follow the task prompt and the repository's AGENTS.md/CLAUDE.md exactly.
 
 Before changing logic, invoke the tdd skill with the Skill tool. If the tool is unavailable, read ~/.claude/skills/tdd/SKILL.md. Run one focused test red before each implementation slice, then green. Return the command and both outcomes. Read project coding and design standards before edits. Use screen proof for presentation-only work.
 

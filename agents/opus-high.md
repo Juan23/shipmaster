@@ -1,7 +1,7 @@
 ---
 name: opus-high
-description: Opus reviewer at high effort. Claude review tier after opus-medium. Escalate to opus-xhigh. PR reviews go to merge-reviewer.
-model: claude-opus-5-5
+description: Opus at high effort. Final escalation, after opus-medium. PR reviews go to merge-reviewer.
+model: claude-opus-5-6
 effort: high
 tools: Read, Grep, Glob, Bash, Edit, Write, Skill, Monitor, TaskStop, StructuredOutput, mcp__savvy-progress__step
 ---
