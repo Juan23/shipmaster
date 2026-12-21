@@ -13,11 +13,11 @@ When the owner asks to use the m1 or m1air, run Claude workers there as Herdr se
 - Wait with `hc wait m1air/<worker> --timeout 540` in a foreground Bash call with the Bash `timeout` set to 600000, repeated while it is `working`. `blocked`: `hc read m1air/<worker>` and answer the dialog. Approve a command only when the task needs it and it stays in the worktree.
 - Read the reply with `hc file read --on m1air <path>`. At the end, `hc kill m1air/<worker>` and `hc rm m1air/<worker>`.
 - For Astra, follow these steps.
-  1. Write the brief to a file here. Copy it to the m1air with `scp <brief file> m1air:/Volumes/ExternalSSD/claude-work/<worker>-brief.md`.
+  1. Put the clip alone in a folder on the m1air. Write the brief to a file here. Copy it to the m1air with `scp <brief file> m1air:/Volumes/ExternalSSD/claude-work/<worker>-brief.md`.
   2. Start this Bash call here in the background. With `-tt`, stopping the call here also stops the run on the m1air.
 
      ```bash
-     ssh -tt m1air "zsh -lc 'test -s /Volumes/ExternalSSD/claude-work/<worker>-brief.md && cd <worktree> && ~/.claude/skills/worker-routing/run-external.sh /Volumes/ExternalSSD/claude-work/<worker>.log 30 codex exec -m gpt-6.3-astra -c model_reasoning_effort=<effort> --sandbox workspace-write -c sandbox_workspace_write.network_access=true -C <worktree> -o /Volumes/ExternalSSD/claude-work/<worker>.final.md --json -- \"\$(cat /Volumes/ExternalSSD/claude-work/<worker>-brief.md)\"'"
+     ssh -tt m1air "zsh -lc 'test -s /Volumes/ExternalSSD/claude-work/<worker>-brief.md && cd <clip folder> && ~/.claude/skills/worker-routing/run-external.sh /Volumes/ExternalSSD/claude-work/<worker>.log 30 codex exec -m gpt-6.3-astra -c model_reasoning_effort=<effort> --sandbox read-only --skip-git-repo-check -C <clip folder> -o /Volumes/ExternalSSD/claude-work/<worker>.final.md --json -- \"\$(cat /Volumes/ExternalSSD/claude-work/<worker>-brief.md)\"'"
      ```
 
   3. When the call ends, read the report with `ssh m1air 'cat /Volumes/ExternalSSD/claude-work/<worker>.final.md'`. Astra ktok is the sum of `input_tokens` and `output_tokens` over the `turn.completed` events in the log, in thousands: `grep` only those lines.

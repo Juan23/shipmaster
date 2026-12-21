@@ -32,6 +32,7 @@ class Routing(unittest.TestCase):
         self.assertTrue(self.route('coding','--orchestrator','codex','--only','opus-high').startswith('route: none'))
         self.assertTrue(self.route('fact-check','--orchestrator','codex').startswith('route: helium-high'))
         self.assertTrue(self.route('fact-check','--orchestrator','codex','--after','helium-high','neon-high').startswith('route: none'))
+        self.assertTrue(self.route('pre-pr','--orchestrator','codex','--after','helium-high','neon-high').startswith('route: sonnet-high'))
     def test_time_to_acceptance(self):
         for _ in range(5):
             self.add('medium','--wall-min','20')

@@ -189,6 +189,11 @@ class Attack(unittest.TestCase):
                 self.assertIn("unique <= real <= found", result.stderr)
                 self.assertEqual(rows, [])
 
+    def test_attacker_rejects_a_tier_that_never_attacks(self):
+        result, rows = self.run_attack("--attacker", "sonnet-medium", "--found", "0", "--real", "0", "--unique", "0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(rows, [])
+
     def test_attacker_accepts_a_claude_tier(self):
         result, rows = self.run_attack("--attacker", "sonnet-high", "--found", "0", "--real", "0", "--unique", "0")
         self.assertEqual(result.returncode, 0, result.stderr)

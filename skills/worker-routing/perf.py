@@ -125,7 +125,7 @@ CLAUDE = ["sonnet-medium", "sonnet-high", "opus-medium", "opus-high"]
 FROM_DEFAULT = CLAUDE[1:]
 ASTRA = ["astra-high"]
 TIERS = HELIUM + NEON + CLAUDE + ASTRA
-ATTACKERS = HELIUM + ["neon-high"] + CLAUDE
+ATTACKERS = HELIUM + ["neon-high"] + FROM_DEFAULT
 # Tiers no longer routed: `--after` accepts and ignores them, so old commands keep working. Their rows still show in stats.
 RETIRED = ["haiku-high", "haiku-medium", "haiku-xhigh", "opus-low", "opus-xhigh", "astra-medium", "astra-xhigh",
            "deepseek-high", "hydrogen-medium", "hydrogen-high", "sol-medium", "sol-high", "sol-xhigh"]
