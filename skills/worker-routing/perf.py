@@ -4,7 +4,7 @@
 One log for every project, in this user-level skill folder: ~/.claude/skills/worker-routing/agent-performance-log.jsonl
 """
 import uuid, time, math
-import argparse, collections, json, os, sys
+import argparse, collections, json, os, re, sys
 from datetime import date
 
 MODELS = {"astra": "gpt-6.3-astra", "haiku": "haiku-5.5", "sonnet": "sonnet-5.6", "opus": "opus-5.6",
@@ -36,6 +36,21 @@ def tier(s):
         return None
     m, e = s.split("/") if "/" in s else s.rsplit("-", 1)
     return f"{tier_name(m)}-{e}"
+
+
+def versioned(s):
+    """'sonnet-high' becomes 'sonnet-5.6-high': a stored tier names its model version, so a later version never inherits it."""
+    t = tier(s)
+    if not t:
+        return None
+    m, e = t.rsplit("-", 1)
+    return f"{MODELS.get(m, m)}-{e}"
+
+
+def stored_tier(s):
+    """The tier to show for a stored value. Rows from before 5.6 hold no version: a bare sonnet or opus there is 5.5."""
+    unversioned = re.fullmatch(r"(sonnet|opus)-([a-z]+)", s)
+    return f"{unversioned[1]}-5.5-{unversioned[2]}" if unversioned else tier(s)
 
 
 def load(p):
@@ -91,7 +106,7 @@ def stats(rows, a):
     table("By type x tier (non-env):", lambda r: f"{r['type']} / {row_tier(r)}", clean)
     table("By platform x tier (non-env, rows with a platform):", lambda r: f"{r['platform']} / {row_tier(r)}", [r for r in clean if r.get("platform") not in (None, "none")])
     table("By complexity x tier (non-env):", lambda r: f"c{bucket(r)} / {row_tier(r)}", clean)
-    esc = collections.Counter((r["escalated_from"] or "-", row_tier(r)) for r in rows if r.get("escalated_from"))
+    esc = collections.Counter((stored_tier(r["escalated_from"]), row_tier(r)) for r in rows if r.get("escalated_from"))
     if esc:
         print("Escalations (from -> to):")
         for (f, to), n in esc.most_common():
@@ -108,7 +123,7 @@ def stats(rows, a):
     if attacks:
         g = collections.defaultdict(list)
         for r in attacks:
-            g[r["attacker"]].append(r)
+            g[stored_tier(r["attacker"])].append(r)
         print("\nAttackers:")
         print(f"  {'attacker':34}{'rounds':>7}{'found':>7}{'real':>6}{'real%':>7}{'unique':>8}{'real/round':>12}")
         for t in sorted(g):
@@ -268,8 +283,8 @@ def add(rows, a, p):
         "blocker": a.blocker,
         "attempts": a.attempts,
         "interventions": a.interventions,
-        "escalated_from": tier(a.escalated_from),
-        "escalated_to": tier(a.escalated_to),
+        "escalated_from": versioned(a.escalated_from),
+        "escalated_to": versioned(a.escalated_to),
         "ktok": a.ktok,
         "wall_min": a.wall_min,
         "note": a.note,
@@ -301,7 +316,7 @@ def attack(rows, a, p):
     """One row per attacker per round."""
     if not 0 <= a.unique <= a.real <= a.found:
         sys.exit(f"perf.py: need 0 <= unique <= real <= found, got found={a.found} real={a.real} unique={a.unique}")
-    r = {"kind": "attack", "date": a.date or date.today().isoformat(), "task": a.task, "attacker": a.attacker,
+    r = {"kind": "attack", "date": a.date or date.today().isoformat(), "task": a.task, "attacker": versioned(a.attacker),
          "found": a.found, "real": a.real, "unique": a.unique, "ktok": a.ktok, "note": a.note}
     with open(p, "a") as f:
         f.write(json.dumps({k: r[k] for k in ATTACK_ORDER}) + "\n")

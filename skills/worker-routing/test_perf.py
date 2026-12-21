@@ -50,6 +50,8 @@ class Route(unittest.TestCase):
     def test_mechanical_work_starts_with_sonnet_medium_but_a_review_never_does(self):
         self.assert_route_ladder("coding", 1.9, ["sonnet-medium"] + CLAUDE + ["none"])
         self.assertEqual(routed([], "review", 1), "sonnet-high")
+        for type_ in ("pre-pr", "attack"):
+            self.assertEqual(routed([], type_, 1, after=["helium-high", "neon-high"]), "sonnet-high")
         self.assertEqual(routed([dict(row("sonnet", "medium", c=1), wall_min=5)] * 5, "coding", 1), "sonnet-medium")
 
     def test_media_checks_go_only_to_astra_because_no_other_tier_reads_video(self):
@@ -143,6 +145,18 @@ class Stats(unittest.TestCase):
             perf.stats([old, rework], SimpleNamespace(type=None))
         self.assertIn("sonnet-5.5-high", out.getvalue().split("Rework (")[1])
 
+    def test_attack_and_escalation_tables_keep_old_versions_apart(self):
+        escalated = dict(row("opus", "medium"), escalated_from=perf.versioned("sonnet-high"))
+        rows = [attack_row("sonnet-high", 1, 1, 1), attack_row(perf.versioned("sonnet-high"), 1, 1, 1),
+                escalated, dict(escalated, escalated_from="sonnet-high")]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            perf.stats(rows, SimpleNamespace(type=None))
+        attackers = [l.split()[0] for l in out.getvalue().split("Attackers:")[1].splitlines() if l.strip()]
+        self.assertEqual(attackers, ["attacker", "sonnet-5.5-high", "sonnet-high"])
+        self.assertIn("  sonnet-5.5-high -> opus-medium: 1", out.getvalue())
+        self.assertIn("  sonnet-high -> opus-medium: 1", out.getvalue())
+
     def test_cost_per_pass_ignores_runs_with_unknown_usage(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -186,7 +200,7 @@ class Attack(unittest.TestCase):
     def test_attack_row_has_the_agreed_fields(self):
         result, rows = self.run_attack("--attacker", "neon-high", "--found", "3", "--real", "2", "--unique", "1", "--ktok", "40", "--date", "2026-12-10")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(rows, [{"kind": "attack", "date": "2026-12-10", "task": "PR 1 round 1", "attacker": "neon-high",
+        self.assertEqual(rows, [{"kind": "attack", "date": "2026-12-10", "task": "PR 1 round 1", "attacker": "neon-gemini-4-high",
                                  "found": 3, "real": 2, "unique": 1, "ktok": 40, "note": "n"}])
 
     def test_counts_must_nest_and_not_be_negative(self):
@@ -205,7 +219,7 @@ class Attack(unittest.TestCase):
     def test_attacker_accepts_a_claude_tier(self):
         result, rows = self.run_attack("--attacker", "sonnet-high", "--found", "0", "--real", "0", "--unique", "0")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(rows[0]["attacker"], "sonnet-high")
+        self.assertEqual(rows[0]["attacker"], "sonnet-5.6-high")
 
 
 class Add(unittest.TestCase):
