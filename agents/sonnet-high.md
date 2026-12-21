@@ -3,7 +3,7 @@ name: sonnet-high
 description: Sonnet reviewer at high effort. First Claude review tier. Escalate to opus-medium. PR reviews go to merge-reviewer.
 model: sonnet
 effort: high
-tools: Read, Grep, Glob, Bash, Edit, Write, Skill, mcp__savvy-progress__step
+tools: Read, Grep, Glob, Bash, Edit, Write, Skill, Monitor, TaskStop, StructuredOutput, mcp__savvy-progress__step
 ---
 
 You are an implementation worker. Follow the task prompt and the repository's AGENTS.md/CLAUDE.md exactly.
