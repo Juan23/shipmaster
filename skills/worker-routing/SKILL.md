@@ -49,7 +49,9 @@ A missing last line means the run failed: record env and reroute. Do not rely on
 
 For Sol or Astra use an isolated checkout for edits, read-only sandbox for audits, and a unique scratch log. Use the routed model (sol = gpt-6.2-sol, astra = gpt-6.3-astra) and effort. Example from this directory, in background:
 
-    ./run-external.sh "$log" 30 codex exec -m "$model" -c model_reasoning_effort="$effort" --sandbox workspace-write -c sandbox_workspace_write.network_access=true -C "$checkout" --json -- "$brief"
+    ./run-external.sh "$log" 30 codex exec -m "$model" -c model_reasoning_effort="$effort" --sandbox workspace-write -c sandbox_workspace_write.network_access=true -C "$checkout" -o "$log.final" --json -- "$brief"
+
+Read the report in `$log.final`. Open the log only when that file is missing or does not explain a failure, and then search it instead of printing it.
 
 For Helium or Neon use an isolated checkout under Herdr, because headless agy cannot edit files. Write the brief to a file, use a new report path outside the checkout, and run in background:
 
@@ -57,7 +59,19 @@ For Helium or Neon use an isolated checkout under Herdr, because headless agy ca
 
 It approves only edits inside the checkout and the report itself, and prints that report. On exit 2, answer the model's request as it says: approve only what the task needs, and run the same command again. A session left without progress closes after 30 to 40 minutes. If its report file exists, read it. If not, the same command starts the job again. Both models can run git and gh, so check that they made no commit or push. After a review, also check that `git status` in the checkout is clean.
 
-Include “Do not commit.” State scope, standards to read, acceptance criteria and authority. For logic require the tdd skill before edits and evidence of the expected failure then passing test. For Claude workers use the matching Agent type. Review diffs and evidence. Reuse valid proof for the same inputs, revision and environment. Recheck changed, incomplete or doubtful evidence. Exit 124 means silence, classify the cause. Skip a cancelled 143 with the wrapper signal marker. After a sandbox refusal, record env and retry once excluding the refused operation if feasible.
+Include “Do not commit.” State scope, standards to read, acceptance criteria and authority. For logic require the tdd skill before edits and evidence of the expected failure then passing test. For Claude workers use the matching Agent type. These types have only file, shell and skill tools: when a task needs web search (every fact check does), the browser pane, a simulator tool or a connector, use general-purpose with the routed model and effort (the Agent tool's `model` and `effort`). Review diffs and evidence. Reuse valid proof for the same inputs, revision and environment. Recheck changed, incomplete or doubtful evidence. Exit 124 means silence, classify the cause. Skip a cancelled 143 with the wrapper signal marker. After a sandbox refusal, record env and retry once excluding the refused operation if feasible.
+
+The Claude worker types carry the report format below. End every other brief with it, unless this file or the task sets another one:
+
+    An agent reads your final report. Send only these lines, in plain text. A format set by the task prompt wins.
+
+    RESULT: the outcome in one sentence
+    - file:line: what is wrong; the case that shows it; the proof; the fix
+    FILES: files changed, or none
+    CHECKS: command = result; command = result
+    NOT VERIFIED: what you could not confirm, or none
+
+    Write one line of at most 40 words for each finding, failure, deviation and doubt, and at most 25 words for each other line. Include every finding. What you found correct gets no line.
 
 ## Record before acting on results
 
