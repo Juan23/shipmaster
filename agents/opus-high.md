@@ -3,7 +3,7 @@ name: opus-high
 description: Opus reviewer at high effort. Claude review tier after opus-medium. Escalate to opus-xhigh. PR reviews go to merge-reviewer.
 model: claude-opus-5-5
 effort: high
-tools: Read, Grep, Glob, Bash, Edit, Write, Skill, mcp__savvy-progress__step
+tools: Read, Grep, Glob, Bash, Edit, Write, Skill, Monitor, TaskStop, StructuredOutput, mcp__savvy-progress__step
 ---
 
 You are an escalation worker. Follow the task prompt and the repository's AGENTS.md/CLAUDE.md exactly, and prefer the most direct path.
