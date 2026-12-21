@@ -63,6 +63,7 @@ def stats(rows, a):
     rows_all = rows
     rw = [r for r in rows if r.get("kind") == "rework" and (not a.type or r["type"] == a.type)]
     rows, reworked = split(rows)
+    version_tier = {id(c): row_tier(w) for w in rows for c in reworked.get(w["run_id"], [])}
     if a.type:
         rows = [r for r in rows if r["type"] == a.type]
     clean = [r for r in rows if r.get("blocker") != "env"]
@@ -99,7 +100,7 @@ def stats(rows, a):
         print("Rework (by tier of the worker whose output needed it):")
         g = collections.defaultdict(list)
         for r in rw:
-            g[r["tier"]].append(r)
+            g[version_tier.get(id(r), r["tier"])].append(r)
         for t in sorted(g):
             v = g[t]
             print(f"  {t:34}{len(v):>3} reworks, {sum(r['cycles'] for r in v)} rebuild/retest cycles, {sum(r.get('wall_min') or 0 for r in v):.0f} min")

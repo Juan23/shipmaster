@@ -135,6 +135,14 @@ class Stats(unittest.TestCase):
             self.assertIn(title, out.getvalue())
 
 
+    def test_rework_table_charges_the_model_version_that_did_the_work(self):
+        old = dict(row("sonnet", "high"), run_id="r1", model="sonnet-5.5")
+        rework = {"kind": "rework", "run_id": "r1", "task": "t", "tier": "sonnet-high", "type": "coding", "cycles": 1}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            perf.stats([old, rework], SimpleNamespace(type=None))
+        self.assertIn("sonnet-5.5-high", out.getvalue().split("Rework (")[1])
+
     def test_cost_per_pass_ignores_runs_with_unknown_usage(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
