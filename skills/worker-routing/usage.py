@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Live quota left for the Sol (Codex) and agy (Gemini) tiers, with a dispatch verdict for each.
+"""Live quota left for the Codex (Astra) and agy (Gemini) tiers, with a dispatch verdict for each.
 
-Neither keeps a floor: the owner lets Sol (2026-12-17) and agy run their windows to empty."""
+Neither keeps a floor: the owner lets Codex (2026-12-17) and agy run their windows to empty."""
 import json, re, subprocess, sys, threading
 from datetime import datetime, timezone
 
@@ -11,7 +11,7 @@ def verdict(left):
 
 
 def tightest(limits):
-    """The Codex window with the least quota left decides Sol's verdict."""
+    """The Codex window with the least quota left decides the verdict."""
     names = {300: "5-hour", 10080: "weekly", None: "unknown"}
     windows = []
     for window in (limits.get("primary"), limits.get("secondary")):
@@ -25,7 +25,7 @@ def tightest(limits):
     return min(windows)
 
 
-def sol():
+def codex():
     msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": "usage-check", "version": "0"}}},
             {"jsonrpc": "2.0", "method": "initialized"},
             {"jsonrpc": "2.0", "id": 2, "method": "account/rateLimits/read"}]
@@ -105,7 +105,7 @@ if __name__ == "__main__":
                 continue
             raise AssertionError(f"read as ok: {broken!r}")
         sys.exit(print("ok"))
-    for name, read in (("sol", sol), ("agy", agy)):
+    for name, read in (("codex", codex), ("agy", agy)):
         try:
             left, resets = read()
             print(f"{name}\t{left}% left\t{verdict(left)}\tresets {resets}")

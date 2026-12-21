@@ -1,7 +1,7 @@
 ---
 name: opus-medium
-description: Opus reviewer at medium effort. Claude review tier after sonnet-high. Escalate to opus-high. PR reviews go to merge-reviewer.
-model: opus
+description: Opus at medium effort. First escalation, after sonnet-high. Escalate to opus-high. PR reviews go to merge-reviewer.
+model: claude-opus-5-6
 effort: medium
 tools: Read, Grep, Glob, Bash, Edit, Write, Skill, Monitor, TaskStop, StructuredOutput, mcp__savvy-progress__step
 ---

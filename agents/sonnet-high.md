@@ -1,7 +1,7 @@
 ---
 name: sonnet-high
-description: Sonnet reviewer at high effort. First Claude review tier. Escalate to opus-medium. PR reviews go to merge-reviewer.
-model: sonnet
+description: Sonnet at high effort. Default worker. Escalate to opus-medium. PR reviews go to merge-reviewer.
+model: claude-sonnet-5-6
 effort: high
 tools: Read, Grep, Glob, Bash, Edit, Write, Skill, Monitor, TaskStop, StructuredOutput, mcp__savvy-progress__step
 ---

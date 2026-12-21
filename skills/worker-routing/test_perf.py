@@ -15,10 +15,10 @@ def row(model, effort, type_="coding", c=3):
     return {"model": perf.MODELS[model], "effort": effort, "type": type_, "complexity": c, "outcome": "pass", "blocker": "none", "task": f"{model}-{effort}"}
 
 
-CLAUDE = ["sonnet-high", "opus-medium", "opus-high", "opus-xhigh"]
-SOL = ["sol-medium", "sol-high", "sol-xhigh"]
+CLAUDE = ["sonnet-high", "opus-medium", "opus-high"]
 NEON = ["neon-medium", "neon-high"]
-RETIRED = ["haiku-high", "haiku-medium", "haiku-xhigh", "sonnet-medium",
+RETIRED = ["haiku-high", "haiku-medium", "haiku-xhigh", "opus-xhigh", "astra-medium", "astra-xhigh",
+           "sol-medium", "sol-high", "sol-xhigh",
            "deepseek-high", "hydrogen-medium", "hydrogen-high"]
 
 
@@ -45,50 +45,60 @@ class Route(unittest.TestCase):
                     self.assertEqual(routed([], type_, c, after=ladder), "none")
 
     def test_design_and_sandbox_limited_workers_use_the_claude_ladder(self):
-        self.assert_worker_ladder(["design", "merge", "device-run", "harness-fix"], CLAUDE)
+        self.assert_worker_ladder(["design", "frontend", "merge", "device-run", "harness-fix"], CLAUDE)
 
-    def test_frontend_starts_with_astra_and_falls_back_to_claude(self):
-        self.assertEqual(routed([], "frontend", 3), "astra-medium")
-        self.assertEqual(routed([], "frontend", 3, after=perf.ASTRA), "sonnet-high")
+    def test_mechanical_work_starts_with_sonnet_medium_but_a_review_never_does(self):
+        self.assert_route_ladder("coding", 1.9, ["sonnet-medium"] + CLAUDE + ["none"])
+        self.assertEqual(routed([], "review", 1), "sonnet-high")
+        for type_ in ("pre-pr", "attack"):
+            self.assertEqual(routed([], type_, 1, after=["helium-high", "neon-high"]), "sonnet-high")
+        self.assertEqual(routed([dict(row("sonnet", "medium", c=1), wall_min=5)] * 5, "coding", 1), "sonnet-medium")
 
     def test_media_checks_go_only_to_astra_because_no_other_tier_reads_video(self):
-        self.assertEqual(routed([], "media-check", 2), "astra-medium")
+        self.assertEqual(routed([], "media-check", 2), "astra-high")
         self.assertEqual(routed([], "media-check", 2, after=perf.ASTRA), "none")
 
     def test_media_check_still_routes_once_astra_has_timed_runs(self):
-        timed = [dict(row("astra", "medium", "media-check", 2), wall_min=5)] * 5
-        self.assertEqual(routed(timed, "media-check", 2), "astra-medium")
+        timed = [dict(row("astra", "high", "media-check", 2), wall_min=5)] * 5
+        self.assertEqual(routed(timed, "media-check", 2), "astra-high")
 
-    def test_builders_spend_sol_then_claude_and_never_neon(self):
-        self.assert_worker_ladder(["cleanup", "coding", "bug-diagnosis", "harness-build"], SOL + CLAUDE)
+    def test_builders_spend_claude_and_never_neon(self):
+        self.assert_worker_ladder(["cleanup", "coding", "bug-diagnosis", "harness-build"], CLAUDE)
 
-    def test_audits_spend_neon_then_sol_then_claude(self):
-        self.assert_worker_ladder(["audit"], NEON + SOL + CLAUDE)
+    def test_audits_spend_neon_then_claude(self):
+        self.assert_worker_ladder(["audit"], NEON + CLAUDE)
 
-    def test_fact_checks_spend_helium_then_neon_then_sol_then_claude(self):
-        self.assert_worker_ladder(["fact-check"], ["helium-high", "neon-high"] + SOL + CLAUDE)
+    def test_fact_checks_spend_helium_then_neon_then_claude(self):
+        self.assert_worker_ladder(["fact-check"], ["helium-high", "neon-high"] + CLAUDE)
 
-    def test_pre_pr_reviews_spend_helium_then_neon_then_sol_and_never_claude(self):
-        self.assert_worker_ladder(["pre-pr"], ["helium-high", "neon-high"] + SOL)
+    def test_pre_pr_reviews_spend_helium_then_neon_then_claude(self):
+        self.assert_worker_ladder(["pre-pr"], ["helium-high", "neon-high"] + CLAUDE)
 
     def test_a_faster_neon_does_not_take_fact_checks_from_helium(self):
         slow_helium = [dict(row("helium", "high", "fact-check"), wall_min=9)] * 5
         fast_neon = [dict(row("neon", "high", "fact-check"), wall_min=3)] * 5
         self.assertEqual(routed(slow_helium + fast_neon, "fact-check", 3), "helium-high")
 
-    def test_a_faster_sol_does_not_jump_ahead_of_neon(self):
-        slow_neon = [dict(row("neon", "medium", "audit"), wall_min=25)] * 5
-        fast_sol = [dict(row("sol", "medium", "audit"), wall_min=3)] * 5
-        self.assertEqual(routed(slow_neon + fast_sol, "audit", 3), "neon-medium")
-
     def test_workers_skip_only_the_tried_tiers(self):
-        self.assertEqual(routed([], "coding", 3, after=["sol-medium", "opus-xhigh"]), "sol-high")
-        self.assertEqual(routed([], "design", 3, after=["opus-high", "opus-xhigh"]), "sonnet-high")
+        self.assertEqual(routed([], "coding", 3, after=["sonnet-high", "opus-high"]), "opus-medium")
+        self.assertEqual(routed([], "design", 3, after=["opus-high"]), "sonnet-high")
 
-    def test_final_review_keeps_owner_threshold(self):
-        self.assertEqual(routed([], "review", 2.9), "sonnet-high")
-        self.assertEqual(routed([], "review", 3, after=RETIRED + SOL), "opus-medium")
-        self.assertEqual(routed([], "review", 3, after="opus-medium"), "none")
+    def test_final_review_starts_with_sonnet_and_escalates_to_opus(self):
+        for c in (2, 3, 5):
+            self.assert_route_ladder("review", c, CLAUDE + ["none"])
+
+    def test_a_faster_opus_does_not_take_the_default_from_sonnet(self):
+        slow_sonnet = [dict(row("sonnet", "high"), wall_min=20)] * 5
+        fast_opus = [dict(row("opus", "medium"), wall_min=3)] * 5
+        self.assertEqual(routed(slow_sonnet + fast_opus, "coding", 3), "sonnet-high")
+
+    def test_failures_of_an_older_model_do_not_count_against_its_successor(self):
+        old = [dict(row("sonnet", "high"), model="sonnet-5.5", outcome="fail")] * 2
+        self.assertEqual(routed(old, "coding", 3), "sonnet-high")
+        self.assertEqual(perf.row_tier(old[0]), "sonnet-5.5-high")
+
+    def test_a_weak_sonnet_escalates_to_opus(self):
+        self.assertEqual(routed([dict(row("sonnet", "high"), outcome="fail")] * 2, "coding", 3), "opus-medium")
 
     def test_cli_accepts_retired_names_and_ignores_them(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -96,26 +106,22 @@ class Route(unittest.TestCase):
             open(log, "w").close()
             result = cli(log, "route", "--type", "coding", "--complexity", "2", "--after", *RETIRED, "opus-low")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(result.stdout.startswith("route: sol-medium "), result.stdout)
+        self.assertTrue(result.stdout.startswith("route: sonnet-high "), result.stdout)
 
     def test_cli_accepts_frontend_and_all_live_worker_tiers(self):
         with tempfile.TemporaryDirectory() as directory:
             log = os.path.join(directory, "log.jsonl")
             open(log, "w").close()
-            result = cli(log, "route", "--type", "frontend", "--complexity", "3", "--after", *NEON, *SOL, *CLAUDE, *perf.ASTRA)
+            result = cli(log, "route", "--type", "frontend", "--complexity", "3", "--after", *NEON, *CLAUDE, *perf.ASTRA)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(result.stdout.startswith("route: none "), result.stdout)
 
-    def test_a_run_the_environment_stopped_does_not_count_against_sol(self):
-        stopped = dict(row("sol", "medium"), outcome="fail", blocker="env")
-        self.assertEqual(routed([stopped] * 2, "coding", 3), "sol-medium")
-
-    def test_a_weak_tier_is_stepped_over(self):
-        weak_sol = [dict(row("sol", "medium"), outcome="fail")] * 2
-        self.assertEqual(routed(weak_sol, "coding", 3), "sol-high")
+    def test_a_run_the_environment_stopped_does_not_count_against_sonnet(self):
+        stopped = dict(row("sonnet", "high"), outcome="fail", blocker="env")
+        self.assertEqual(routed([stopped] * 2, "coding", 3), "sonnet-high")
 
     def test_attack_rows_are_no_route_evidence(self):
-        self.assertEqual(routed([attack_row("sol-medium", 3, 2, 1)], "coding", 3), "sol-medium")
+        self.assertEqual(routed([attack_row("sonnet-high", 3, 2, 1)], "coding", 3), "sonnet-high")
 
     def test_rows_key_to_their_tiers(self):
         self.assertEqual(perf.tier(f"{perf.MODELS['sol']}/high"), "sol-high")
@@ -130,6 +136,26 @@ class Stats(unittest.TestCase):
         for title in ("By tier", "By type x tier", "By platform x tier", "By complexity x tier"):
             self.assertIn(title, out.getvalue())
 
+
+    def test_rework_table_charges_the_model_version_that_did_the_work(self):
+        old = dict(row("sonnet", "high"), run_id="r1", model="sonnet-5.5")
+        rework = {"kind": "rework", "run_id": "r1", "task": "t", "tier": "sonnet-high", "type": "coding", "cycles": 1}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            perf.stats([old, rework], SimpleNamespace(type=None))
+        self.assertIn("sonnet-5.5-high", out.getvalue().split("Rework (")[1])
+
+    def test_attack_and_escalation_tables_keep_old_versions_apart(self):
+        escalated = dict(row("opus", "medium"), escalated_from=perf.versioned("sonnet-high"))
+        rows = [attack_row("sonnet-high", 1, 1, 1), attack_row(perf.versioned("sonnet-high"), 1, 1, 1),
+                escalated, dict(escalated, escalated_from="sonnet-high")]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            perf.stats(rows, SimpleNamespace(type=None))
+        attackers = [l.split()[0] for l in out.getvalue().split("Attackers:")[1].splitlines() if l.strip()]
+        self.assertEqual(attackers, ["attacker", "sonnet-5.5-high", "sonnet-high"])
+        self.assertIn("  sonnet-5.5-high -> opus-medium: 1", out.getvalue())
+        self.assertIn("  sonnet-high -> opus-medium: 1", out.getvalue())
 
     def test_cost_per_pass_ignores_runs_with_unknown_usage(self):
         out = io.StringIO()
@@ -174,21 +200,26 @@ class Attack(unittest.TestCase):
     def test_attack_row_has_the_agreed_fields(self):
         result, rows = self.run_attack("--attacker", "neon-high", "--found", "3", "--real", "2", "--unique", "1", "--ktok", "40", "--date", "2026-12-10")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(rows, [{"kind": "attack", "date": "2026-12-10", "task": "PR 1 round 1", "attacker": "neon-high",
+        self.assertEqual(rows, [{"kind": "attack", "date": "2026-12-10", "task": "PR 1 round 1", "attacker": "neon-gemini-4-high",
                                  "found": 3, "real": 2, "unique": 1, "ktok": 40, "note": "n"}])
 
     def test_counts_must_nest_and_not_be_negative(self):
         for found, real, unique in ((1, 2, 0), (3, 2, 3), (3, -1, 0), (3, 2, -1)):
             with self.subTest(found=found, real=real, unique=unique):
-                result, rows = self.run_attack("--attacker", "sol-medium", "--found", str(found), "--real", str(real), "--unique", str(unique))
+                result, rows = self.run_attack("--attacker", "neon-high", "--found", str(found), "--real", str(real), "--unique", str(unique))
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("unique <= real <= found", result.stderr)
                 self.assertEqual(rows, [])
 
+    def test_attacker_rejects_a_tier_that_never_attacks(self):
+        result, rows = self.run_attack("--attacker", "sonnet-medium", "--found", "0", "--real", "0", "--unique", "0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(rows, [])
+
     def test_attacker_accepts_a_claude_tier(self):
         result, rows = self.run_attack("--attacker", "sonnet-high", "--found", "0", "--real", "0", "--unique", "0")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(rows[0]["attacker"], "sonnet-high")
+        self.assertEqual(rows[0]["attacker"], "sonnet-5.6-high")
 
 
 class Add(unittest.TestCase):
