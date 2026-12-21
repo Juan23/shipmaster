@@ -17,10 +17,10 @@ When the owner asks to use the m1 or m1air, run Claude workers there as Herdr se
   2. Start this Bash call here in the background. With `-tt`, stopping the call here also stops the run on the m1air.
 
      ```bash
-     ssh -tt m1air "zsh -lc 'test -s /Volumes/ExternalSSD/claude-work/<worker>-brief.md && cd <worktree> && ~/.claude/skills/worker-routing/run-external.sh /Volumes/ExternalSSD/claude-work/<worker>.log 30 codex exec -m gpt-6.2-sol -c model_reasoning_effort=<effort> --sandbox workspace-write -c sandbox_workspace_write.network_access=true -C <worktree> --json -- \"\$(cat /Volumes/ExternalSSD/claude-work/<worker>-brief.md)\"'"
+     ssh -tt m1air "zsh -lc 'test -s /Volumes/ExternalSSD/claude-work/<worker>-brief.md && cd <worktree> && ~/.claude/skills/worker-routing/run-external.sh /Volumes/ExternalSSD/claude-work/<worker>.log 30 codex exec -m gpt-6.2-sol -c model_reasoning_effort=<effort> --sandbox workspace-write -c sandbox_workspace_write.network_access=true -C <worktree> -o /Volumes/ExternalSSD/claude-work/<worker>.final.md --json -- \"\$(cat /Volumes/ExternalSSD/claude-work/<worker>-brief.md)\"'"
      ```
 
-  3. When the call ends, read the last `agent_message` with `ssh m1air 'tail -5 /Volumes/ExternalSSD/claude-work/<worker>.log'`. Sol ktok is the sum of `input_tokens` and `output_tokens` over its `turn.completed` events, in thousands.
+  3. When the call ends, read the report with `ssh m1air 'cat /Volumes/ExternalSSD/claude-work/<worker>.final.md'`. Sol ktok is the sum of `input_tokens` and `output_tokens` over the `turn.completed` events in the log, in thousands: `grep` only those lines.
 - For Helium or Neon, run `run-neon.py` on the m1air, because it uses the Herdr there. It closes agy at the end. Never start agy there with `hc run`.
   1. Make the reply folder as above. Copy the brief with `scp <brief file> m1air:/Users/Juan/Projects/worker-replies/<worker>-brief.md`.
   2. Start this Bash call here in the background. It prints the report.
