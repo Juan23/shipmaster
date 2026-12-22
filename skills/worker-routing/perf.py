@@ -133,15 +133,16 @@ def stats(rows, a):
             print(f"  {t:34}{len(v):>7}{found:>7}{real:>6}{pct:>7}{sum(r['unique'] for r in v):>8}{real / len(v):>12.1f}")
 
 
-# Owner rule (2026-12-22): Sonnet 5.6 High is the default, then Opus 5.6 Medium and High. Sonnet 5.6 Medium takes mechanical work. Astra High only does what needs native video or sound. Neon never builds.
+# Owner rule (2026-12-22): Opus 5.6 Medium is the default worker, then Opus 5.6 High. Sonnet 5.6 High leads reviews. Sonnet 5.6 Medium takes mechanical work. Astra High only does what needs native video or sound. Neon never builds.
 # Owner rule (2026-12-19): Helium takes fact checks, pre-PR reviews and, on trial, attacks, under both orchestrators. It is not in the NEON pool, so a faster Neon cannot take them back.
 HELIUM = ["helium-high"]
 NEON = ["neon-medium", "neon-high"]
 CLAUDE = ["sonnet-medium", "sonnet-high", "opus-medium", "opus-high"]
-FROM_DEFAULT = CLAUDE[1:]
+REVIEWERS = CLAUDE[1:]
+BUILDERS = CLAUDE[2:]
 ASTRA = ["astra-high"]
 TIERS = HELIUM + NEON + CLAUDE + ASTRA
-ATTACKERS = HELIUM + ["neon-high"] + FROM_DEFAULT
+ATTACKERS = HELIUM + ["neon-high"] + REVIEWERS
 # Tiers no longer routed: `--after` accepts and ignores them, so old commands keep working. Their rows still show in stats.
 RETIRED = ["haiku-high", "haiku-medium", "haiku-xhigh", "opus-low", "opus-xhigh", "astra-medium", "astra-xhigh",
            "deepseek-high", "hydrogen-medium", "hydrogen-high", "sol-medium", "sol-high", "sol-xhigh"]
@@ -159,13 +160,13 @@ def ladder_for(a, tried):
     if a.only:
         enabled.intersection_update(a.only)
     claude = a.orchestrator == "claude"
-    workers = [] if not claude else CLAUDE if a.complexity < 2 else FROM_DEFAULT
+    workers = [] if not claude else ["sonnet-medium"] + BUILDERS if a.complexity < 2 else BUILDERS
     if a.type == "review":
-        ladder = FROM_DEFAULT
+        ladder = REVIEWERS
     elif a.type == "fact-check":
         ladder = HELIUM + ["neon-high"] + workers
     elif a.type in ("pre-pr", "attack"):
-        ladder = HELIUM + ["neon-high"] + FROM_DEFAULT
+        ladder = HELIUM + ["neon-high"] + REVIEWERS
     elif a.type == "media-check":
         ladder = ASTRA  # only Astra reads video and audio
     else:
