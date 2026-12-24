@@ -61,7 +61,7 @@ class Route(unittest.TestCase):
 
     def test_media_checks_go_only_to_astra_because_no_other_tier_reads_video(self):
         self.assertEqual(routed([], "media-check", 2), "astra-high")
-        self.assertEqual(routed([], "media-check", 2, after=perf.ASTRA), "none")
+        self.assertEqual(routed([], "media-check", 2, after=["astra-high"]), "none")
 
     def test_media_check_still_routes_once_astra_has_timed_runs(self):
         timed = [dict(row("astra", "high", "media-check", 2), wall_min=5)] * 5
