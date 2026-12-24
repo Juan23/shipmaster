@@ -18,7 +18,7 @@ def row(model, effort, type_="coding", c=3):
 REVIEWERS = ["sonnet-high", "opus-medium", "opus-high"]
 BUILDERS = ["opus-medium", "opus-high"]
 NEON = ["neon-medium", "neon-high"]
-RETIRED = ["haiku-high", "haiku-medium", "haiku-xhigh", "opus-xhigh", "astra-medium", "astra-xhigh",
+RETIRED = ["haiku-high", "haiku-medium", "haiku-xhigh", "opus-xhigh", "astra-xhigh",
            "sol-medium", "sol-high", "sol-xhigh",
            "deepseek-high", "hydrogen-medium", "hydrogen-high"]
 
@@ -46,7 +46,11 @@ class Route(unittest.TestCase):
                     self.assertEqual(routed([], type_, c, after=ladder), "none")
 
     def test_design_and_sandbox_limited_workers_use_the_claude_ladder(self):
-        self.assert_worker_ladder(["design", "frontend", "merge", "device-run", "harness-fix"], BUILDERS)
+        self.assert_worker_ladder(["design", "merge", "device-run", "harness-fix"], BUILDERS)
+
+    def test_frontend_starts_with_astra_medium_then_claude(self):
+        self.assert_worker_ladder(["frontend"], ["astra-medium"] + BUILDERS)
+        self.assert_route_ladder("frontend", 1.5, ["astra-medium", "sonnet-medium"] + BUILDERS + ["none"])
 
     def test_mechanical_work_starts_with_sonnet_medium_but_a_review_never_does(self):
         self.assert_route_ladder("coding", 1.9, ["sonnet-medium"] + BUILDERS + ["none"])

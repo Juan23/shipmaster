@@ -133,18 +133,19 @@ def stats(rows, a):
             print(f"  {t:34}{len(v):>7}{found:>7}{real:>6}{pct:>7}{sum(r['unique'] for r in v):>8}{real / len(v):>12.1f}")
 
 
-# Owner rule (2026-12-22): Opus 5.6 Medium is the default worker, then Opus 5.6 High. Sonnet 5.6 High leads reviews. Sonnet 5.6 Medium takes mechanical work. Astra High only does what needs native video or sound. Neon never builds.
+# Owner rule (2026-12-22): Opus 5.6 Medium is the default worker, then Opus 5.6 High. Sonnet 5.6 High leads reviews. Sonnet 5.6 Medium takes mechanical work. Neon never builds.
+# Owner rule (2026-12-24): Astra Medium builds frontend and Astra High does every media check.
 # Owner rule (2026-12-19): Helium takes fact checks, pre-PR reviews and, on trial, attacks, under both orchestrators. It is not in the NEON pool, so a faster Neon cannot take them back.
 HELIUM = ["helium-high"]
 NEON = ["neon-medium", "neon-high"]
 CLAUDE = ["sonnet-medium", "sonnet-high", "opus-medium", "opus-high"]
 REVIEWERS = CLAUDE[1:]
 BUILDERS = CLAUDE[2:]
-ASTRA = ["astra-high"]
+ASTRA = ["astra-medium", "astra-high"]
 TIERS = HELIUM + NEON + CLAUDE + ASTRA
 ATTACKERS = HELIUM + ["neon-high"] + REVIEWERS
 # Tiers no longer routed: `--after` accepts and ignores them, so old commands keep working. Their rows still show in stats.
-RETIRED = ["haiku-high", "haiku-medium", "haiku-xhigh", "opus-low", "opus-xhigh", "astra-medium", "astra-xhigh",
+RETIRED = ["haiku-high", "haiku-medium", "haiku-xhigh", "opus-low", "opus-xhigh", "astra-xhigh",
            "deepseek-high", "hydrogen-medium", "hydrogen-high", "sol-medium", "sol-high", "sol-xhigh"]
 
 
@@ -168,7 +169,9 @@ def ladder_for(a, tried):
     elif a.type in ("pre-pr", "attack"):
         ladder = HELIUM + ["neon-high"] + REVIEWERS
     elif a.type == "media-check":
-        ladder = ASTRA  # only Astra reads video and audio
+        ladder = ["astra-high"]  # only Astra reads video and audio
+    elif a.type == "frontend":
+        ladder = ["astra-medium"] + workers
     else:
         ladder = (NEON if a.type == "audit" else []) + workers
     return [x for x in ladder if x in enabled and x not in tried]
