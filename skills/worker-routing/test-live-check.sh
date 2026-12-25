@@ -22,4 +22,6 @@ wait "$first"; a=$?
 # Catches: a report that looks complete although Maestro did not start and Astra never saw the phone.
 grep -q 'mcp_servers.maestro.required=true' "$T/args" && echo "ok: the check stops when Maestro does not start" \
   || { echo "FAIL: codex runs on without Maestro"; FAILS=1; }
+# Catches: Astra picks another running phone, or asks which one, because the brief does not name it.
+grep -q 'Use only the simulator phone-b' "$T/args" && echo "ok: Astra gets the phone id" || { echo "FAIL: the brief names no phone"; FAILS=1; }
 exit "$FAILS"
