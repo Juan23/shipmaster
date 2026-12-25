@@ -24,4 +24,8 @@ grep -q 'mcp_servers.maestro.required=true' "$T/args" && echo "ok: the check sto
   || { echo "FAIL: codex runs on without Maestro"; FAILS=1; }
 # Catches: Astra picks another running phone, or asks which one, because the brief does not name it.
 grep -q 'Use only the simulator phone-b' "$T/args" && echo "ok: Astra gets the phone id" || { echo "FAIL: the brief names no phone"; FAILS=1; }
+# Catches: a check that starts while another Maestro run, which holds no lock, already drives a phone.
+printf '#!/bin/bash\nexit 0\n' > "$T/lsof"
+"$HERE/live-check.sh" phone-c "$T/c.log" "$T/brief" 2>/dev/null; d=$?
+[ "$d" = 3 ] && echo "ok: a check is refused while Maestro's port is in use" || { echo "FAIL: check on a busy port exit $d"; FAILS=1; }
 exit "$FAILS"
