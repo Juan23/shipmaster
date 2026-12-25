@@ -134,7 +134,7 @@ def stats(rows, a):
 
 
 # Owner rule (2026-12-22): Opus 5.6 Medium is the default worker, then Opus 5.6 High. Sonnet 5.6 High leads reviews. Sonnet 5.6 Medium takes mechanical work. Neon never builds.
-# Owner rule (2026-12-24): Astra Medium builds frontend and Astra High does every media check.
+# Owner rule (2026-12-25): Astra Medium builds frontend and does every media check.
 # Owner rule (2026-12-19): Helium takes fact checks, pre-PR reviews and, on trial, attacks, under both orchestrators. It is not in the NEON pool, so a faster Neon cannot take them back.
 HELIUM = ["helium-high"]
 NEON = ["neon-medium", "neon-high"]
@@ -169,7 +169,7 @@ def ladder_for(a, tried):
     elif a.type in ("pre-pr", "attack"):
         ladder = HELIUM + ["neon-high"] + REVIEWERS
     elif a.type == "media-check":
-        ladder = ["astra-high"]  # only Astra reads video and audio
+        ladder = ["astra-medium"]  # only Astra reads video and audio
     elif a.type == "frontend":
         ladder = ["astra-medium"] + workers
     else:
