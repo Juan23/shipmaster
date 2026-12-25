@@ -3,7 +3,7 @@
 Claude Code skills for routing workers from a performance log and reviewing changes. Claude or Codex orchestrates. Claude gives final merge approval.
 
 - **attack-round**, under either orchestrator, runs agy (Helium, on trial) when available on each code PR round alongside Claude's `merge-reviewer` until triage keeps no findings from a round, with another model when agy is unavailable.
-- **worker-routing** picks a tier for each task and records worker outcomes. Opus 5.6 Medium is the default worker, then Opus 5.6 High. Sonnet 5.6 High leads reviews. Sonnet 5.6 Medium takes mechanical work. Astra Medium builds frontend. Astra High checks every visible or audible change from a clip. Helium does pre-PR reviews, checks facts and attacks. Neon audits.
+- **worker-routing** picks a tier for each task and records worker outcomes. Opus 5.6 Medium is the default worker, then Opus 5.6 High. Sonnet 5.6 High leads reviews. Sonnet 5.6 Medium takes mechanical work. Astra Medium builds frontend and checks every visible or audible change: a phone app live on the simulator, the rest from a clip. Helium does pre-PR reviews, checks facts and attacks. Neon audits.
 
 ## worker-routing
 
@@ -24,7 +24,7 @@ The log has one JSON line per worker, per rework and per attacker round, and is 
 git clone https://github.com/Juan23/shipmaster ~/Projects/shipmaster
 mkdir -p ~/.claude/skills/worker-routing ~/.claude/agents
 ln -sfn ~/Projects/shipmaster/skills/attack-round ~/.claude/skills/attack-round
-ln -sf ~/Projects/shipmaster/skills/worker-routing/{SKILL.md,m1air.md,perf.py,run-agy-print.py,run-external.sh,run-neon.py,usage.py} ~/.claude/skills/worker-routing/
+ln -sf ~/Projects/shipmaster/skills/worker-routing/{SKILL.md,m1air.md,perf.py,live-check.sh,run-agy-print.py,run-external.sh,run-neon.py,usage.py} ~/.claude/skills/worker-routing/
 ln -sf ~/Projects/shipmaster/agents/*.md ~/.claude/agents/
 touch ~/.claude/skills/worker-routing/agent-performance-log.jsonl
 ```

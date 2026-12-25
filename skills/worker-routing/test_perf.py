@@ -60,12 +60,12 @@ class Route(unittest.TestCase):
         self.assertEqual(routed([dict(row("sonnet", "medium", c=1), wall_min=5)] * 5, "coding", 1), "sonnet-medium")
 
     def test_media_checks_go_only_to_astra_because_no_other_tier_reads_video(self):
-        self.assertEqual(routed([], "media-check", 2), "astra-high")
-        self.assertEqual(routed([], "media-check", 2, after=["astra-high"]), "none")
+        self.assertEqual(routed([], "media-check", 2), "astra-medium")
+        self.assertEqual(routed([], "media-check", 2, after=["astra-medium"]), "none")
 
     def test_media_check_still_routes_once_astra_has_timed_runs(self):
-        timed = [dict(row("astra", "high", "media-check", 2), wall_min=5)] * 5
-        self.assertEqual(routed(timed, "media-check", 2), "astra-high")
+        timed = [dict(row("astra", "medium", "media-check", 2), wall_min=5)] * 5
+        self.assertEqual(routed(timed, "media-check", 2), "astra-medium")
 
     def test_builders_spend_claude_and_never_neon(self):
         self.assert_worker_ladder(["cleanup", "coding", "bug-diagnosis", "harness-build"], BUILDERS)
