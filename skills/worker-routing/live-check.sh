@@ -7,8 +7,12 @@ UDID=$1; LOG=$2; BRIEF=$3
 [ -s "$BRIEF" ] || { echo "live-check: no brief at $BRIEF" >&2; exit 2; }
 MAESTRO=$HOME/.local/share/maestro-2.11.0
 JAVA=/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home
-# Maestro's agent server drives every iPhone through this port, so a second check would control the first phone.
-if lsof -nP -iTCP:22087 -sTCP:LISTEN >/dev/null; then echo "live-check: another live check holds port 22087" >&2; exit 3; fi
+# Maestro's agent server drives every iPhone through port 22087, so a second check would control the first phone.
+# The lock covers the seconds before the port opens. It lives as long as file descriptor 9 of this run.
+exec 9>"${LIVE_CHECK_LOCK:-$(getconf DARWIN_USER_TEMP_DIR)astra-live-check.lock}"
+if ! /usr/bin/lockf -s -t 0 9 || lsof -nP -iTCP:22087 -sTCP:LISTEN >/dev/null; then
+  echo "live-check: another live check runs on this Mac" >&2; exit 3
+fi
 RUN=$LOG.run; mkdir -p "$RUN"
 M=mcp_servers.maestro
 APPROVALS=()
