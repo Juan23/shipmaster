@@ -4,7 +4,7 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 FAILS=0
-printf '#!/bin/bash\necho started >> "%s/started"\nsleep 3\n' "$T" > "$T/codex"
+printf '#!/bin/bash\necho started >> "%s/started"\necho "$*" > "%s/args"\nsleep 3\n' "$T" "$T" > "$T/codex"
 printf '#!/bin/bash\nexit 1\n' > "$T/lsof"
 chmod +x "$T/codex" "$T/lsof"; echo brief > "$T/brief"
 export PATH="$T:$PATH" LIVE_CHECK_LOCK="$T/lock"
@@ -19,4 +19,7 @@ wait "$first"; a=$?
 [ "$a" = 0 ] || { echo "FAIL: first check exit $a"; FAILS=1; }
 "$HERE/live-check.sh" phone-b "$T/b.log" "$T/brief"; c=$?
 [ "$c" = 0 ] && echo "ok: the next check runs after the first one ends" || { echo "FAIL: next check exit $c"; FAILS=1; }
+# Catches: a report that looks complete although Maestro did not start and Astra never saw the phone.
+grep -q 'mcp_servers.maestro.required=true' "$T/args" && echo "ok: the check stops when Maestro does not start" \
+  || { echo "FAIL: codex runs on without Maestro"; FAILS=1; }
 exit "$FAILS"

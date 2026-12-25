@@ -22,5 +22,5 @@ exec "$(dirname "$0")/run-external.sh" "$LOG" 5 codex exec -m gpt-6.3-astra -c m
   -c "$M.command=\"$MAESTRO/maestro/bin/maestro\"" -c "$M.args=[\"--device\",\"$UDID\",\"mcp\",\"--no-viewer\",\"--working-dir\",\"$RUN\"]" \
   -c "$M.env={JAVA_HOME=\"$JAVA\",MAESTRO_OPTS=\"-Duser.home=$MAESTRO/home\",MAESTRO_CLI_NO_ANALYTICS=\"1\",PATH=\"$JAVA/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin\"}" \
   -c "$M.enabled_tools=[\"take_screenshot\",\"inspect_screen\",\"run\",\"cheat_sheet\"]" \
-  -c "$M.startup_timeout_sec=60" -c "$M.tool_timeout_sec=120" "${APPROVALS[@]}" \
+  -c "$M.required=true" -c "$M.startup_timeout_sec=60" -c "$M.tool_timeout_sec=120" "${APPROVALS[@]}" \
   -o "$LOG.final" --json -- "$(cat "$BRIEF")"
