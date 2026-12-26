@@ -7,8 +7,9 @@ export M1_JOBS="$T/jobs" GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHO
 export HOME="$T/home"; AGY="$HOME/.gemini/antigravity-cli"
 mkdir -p "$HOME/.local/bin" "$AGY"
 for tool in claude agy; do printf '#!/bin/sh\necho "%s $*" >> "$HOME/calls"\n' $tool > "$HOME/.local/bin/$tool"; chmod +x "$HOME/.local/bin/$tool"; done
-sqlite3 "$AGY/conversation_summaries.db" "create table conversation_summaries (conversation_id text, workspace_uris text);
-  insert into conversation_summaries values ('mine-1','[\"file://$M1_JOBS/pushed/wt\"]'),('mine-2','[\"file://$M1_JOBS/pushed/wt\"]'),('other','[\"file://$M1_JOBS/pushed-2/wt\"]');"
+sqlite3 "$AGY/conversation_summaries.db" "pragma journal_mode=wal; create table conversation_summaries (conversation_id text, workspace_uris text);
+  insert into conversation_summaries values ('mine-1','[\"file://$M1_JOBS/pushed/wt\"]'),('mine-2','[\"file://$M1_JOBS/pushed/wt\"]'),('other','[\"file://$M1_JOBS/pushed-2/wt\"]');" >/dev/null
+rm -f "$AGY"/*.db-wal "$AGY"/*.db-shm  # agy leaves the database like this when it closes
 FAILS=0
 check() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; FAILS=$((FAILS + 1)); fi; }
 age() { find "$1" -exec touch -h -t 202001010000 {} +; }

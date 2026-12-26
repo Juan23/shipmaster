@@ -21,11 +21,11 @@ unsaved() {
 }
 
 remove_records() {
-  local agy_db=$HOME/.gemini/antigravity-cli/conversation_summaries.db ids=
+  local agy_db=$HOME/.gemini/antigravity-cli/conversation_summaries.db ids=  # sqlite cannot open this WAL database with -readonly while agy is closed
   if [ -d "$HOME/.claude/projects/${1//[^a-zA-Z0-9]/-}" ]; then
-    claude purge --yes "$1" >/dev/null || echo "LEFT: Claude's records of $1" >&2
+    claude purge --yes "$1" >/dev/null 2>&1 || echo "LEFT: Claude's records of $1" >&2
   fi
-  [ ! -f "$agy_db" ] || ids=$(sqlite3 -readonly "$agy_db" "select conversation_id from conversation_summaries where workspace_uris = '[\"file://$1\"]'") || echo "LEFT: agy's records of $1" >&2
+  [ ! -f "$agy_db" ] || ids=$(sqlite3 "$agy_db" "select conversation_id from conversation_summaries where workspace_uris = '[\"file://$1\"]'") || echo "LEFT: agy's records of $1" >&2
   # Without an id, agy could match every conversation.
   [ -z "$ids" ] || agy conversations clean --yes $ids >/dev/null || echo "LEFT: agy's records of $1" >&2
 }
