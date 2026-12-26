@@ -38,7 +38,7 @@ case $1 in
     end_forgotten_jobs
     mkdir -p "$ROOT"; mkdir "$JOB" "$JOB/tmp"
     cat > "$JOB/env" <<ENV
-export JOB="$JOB" TMPDIR="$JOB/tmp" npm_config_cache="$JOB/npm" GRADLE_USER_HOME="$JOB/gradle"
+export JOB="$JOB" TMPDIR="$JOB/tmp" npm_config_cache="$JOB/tmp/npm" GRADLE_USER_HOME="$JOB/tmp/gradle"
 export GRADLE_OPTS="-Dorg.gradle.daemon=false"
 ENV
     [ $# = 2 ] || git -C "$3" worktree add -q --detach "$JOB/wt" "$4" >&2 || { rm -rf "$JOB"; exit 1; }

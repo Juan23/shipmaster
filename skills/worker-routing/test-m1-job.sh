@@ -15,7 +15,7 @@ git clone -q "$T/remote.git" "$T/repo" 2>/dev/null
 D=$("$JOB" new pushed "$T/repo" origin/main)
 [ -n "$D" ] || { echo "FAIL: new printed no folder"; exit 1; }
 check "new prints the job folder, with the code in wt" '[ "$D" = "$M1_JOBS/pushed" ] && [ -f "$D/wt/a" ]'
-check "temporary files and caches go inside the job folder" '( . "$D/env" && [ "$TMPDIR" = "$D/tmp" ] && [ -d "$TMPDIR" ] && [[ "$npm_config_cache" = "$D"/* ]] && [[ "$GRADLE_USER_HOME" = "$D"/* ]] )'
+check "caches go in the jobs temporary folder, the only place besides wt where the Codex sandbox can write" '( . "$D/env" && [ "$TMPDIR" = "$D/tmp" ] && [ -d "$TMPDIR" ] && [[ "$npm_config_cache" = "$TMPDIR"/* ]] && [[ "$GRADLE_USER_HOME" = "$TMPDIR"/* ]] )'
 ( cd "$D/wt" && git checkout -q -b work && echo b > b && git add b && git commit -q -m b && git push -q origin work )
 echo log > "$D/log"
 "$JOB" end pushed
