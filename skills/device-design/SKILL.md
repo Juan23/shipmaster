@@ -41,9 +41,11 @@ The indexes list Markdown pages that `curl` can read. m3.material.io has no Mark
 | Topic | Page after `https://developer.android.com/develop/ui/compose/` |
 |---|---|
 | Component | its page in `components/llms.txt` |
+| Text field | `text/user-input.md.txt` |
+| List | `lists.md.txt` |
 | Color, type, shape, elevation | `designsystems/material3.md.txt` |
 | Layout | its page in `layouts/adaptive/llms.txt` |
-| Motion | none: "not read" is the answer |
+| Motion, or a component with no page here | none: "not read" is the answer |
 
 ## Mobile web
 
