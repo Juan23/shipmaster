@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live quota left for the Codex (Sol, Astra) and agy (Gemini) tiers, with a dispatch verdict for each.
+"""Live quota left for the Codex (Astra) and agy (Gemini) tiers, with a dispatch verdict for each.
 
 Neither keeps a floor: the owner lets Codex (2026-12-17) and agy run their windows to empty."""
 import json, re, subprocess, sys, threading
