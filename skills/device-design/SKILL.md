@@ -36,7 +36,14 @@ A page's change log, near its end, shows what is new. All recent changes: https:
 | Material 3 component rules | `https://m3.material.io/components/<name>/guidelines`, also `/specs` and `/accessibility` |
 | Material 3 color, type, shape, motion, layout | https://m3.material.io/styles and https://m3.material.io/foundations |
 
-The indexes list Markdown pages that `curl` can read. m3.material.io has no Markdown and returns an empty shell to `curl`: open it in a browser. Without a browser, read the Compose page for the component and mark the m3 page "not read".
+The indexes list Markdown pages that `curl` can read. m3.material.io has no Markdown and returns an empty shell to `curl`: open it in a browser. Without a browser, mark the m3 page "not read" and read Google's Markdown for the same topic:
+
+| Topic | Page after `https://developer.android.com/develop/ui/compose/` |
+|---|---|
+| Component | its page in `components/llms.txt` |
+| Color, type, shape, elevation | `designsystems/material3.md.txt` |
+| Layout | its page in `layouts/adaptive/llms.txt` |
+| Motion | none: "not read" is the answer |
 
 ## Mobile web
 
