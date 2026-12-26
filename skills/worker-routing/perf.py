@@ -133,20 +133,23 @@ def stats(rows, a):
             print(f"  {t:34}{len(v):>7}{found:>7}{real:>6}{pct:>7}{sum(r['unique'] for r in v):>8}{real / len(v):>12.1f}")
 
 
-# Owner rule (2026-12-22): Opus 5.6 Medium is the default worker, then Opus 5.6 High. Sonnet 5.6 High leads reviews. Sonnet 5.6 Medium takes mechanical work. Neon never builds.
+# Owner rule (2026-12-26): Sol 6.2 Medium is the default worker, then Opus 5.6 Medium, then Opus 5.6 High. Sonnet 5.6 High leads reviews. Sonnet 5.6 Medium takes mechanical work. Neon never builds.
 # Owner rule (2026-12-25): Astra Medium builds frontend and does every media check.
 # Owner rule (2026-12-19): Helium takes fact checks, pre-PR reviews and, on trial, attacks, under both orchestrators. It is not in the NEON pool, so a faster Neon cannot take them back.
 HELIUM = ["helium-high"]
 NEON = ["neon-medium", "neon-high"]
 CLAUDE = ["sonnet-medium", "sonnet-high", "opus-medium", "opus-high"]
 REVIEWERS = CLAUDE[1:]
-BUILDERS = CLAUDE[2:]
+OPUS = CLAUDE[2:]
+SOL = ["sol-medium"]
+# Sol's sandbox blocks writes outside the checkout, so merges, device runs and harness fixes stay on Opus. So does design.
+SOL_TYPES = ("cleanup", "coding", "bug-diagnosis", "harness-build", "audit")
 ASTRA = ["astra-medium", "astra-high"]
-TIERS = HELIUM + NEON + CLAUDE + ASTRA
+TIERS = HELIUM + NEON + SOL + CLAUDE + ASTRA
 ATTACKERS = HELIUM + ["neon-high"] + REVIEWERS
 # Tiers no longer routed: `--after` accepts and ignores them, so old commands keep working. Their rows still show in stats.
 RETIRED = ["haiku-high", "haiku-medium", "haiku-xhigh", "opus-low", "opus-xhigh", "astra-xhigh",
-           "deepseek-high", "hydrogen-medium", "hydrogen-high", "sol-medium", "sol-high", "sol-xhigh"]
+           "deepseek-high", "hydrogen-medium", "hydrogen-high", "sol-high", "sol-xhigh"]
 
 
 def row_tier(r):
@@ -161,7 +164,8 @@ def ladder_for(a, tried):
     if a.only:
         enabled.intersection_update(a.only)
     claude = a.orchestrator == "claude"
-    workers = [] if not claude else ["sonnet-medium"] + BUILDERS if a.complexity < 2 else BUILDERS
+    mechanical = ["sonnet-medium"] if a.complexity < 2 else []
+    workers = mechanical + (SOL if a.type in SOL_TYPES else []) + OPUS if claude else []
     if a.type == "review":
         ladder = REVIEWERS
     elif a.type == "fact-check":
@@ -231,7 +235,7 @@ def route(rows, a):
         costs[idx] = minutes/accepted if accepted else math.inf
     if i in costs and ladder[i] not in CLAUDE and a.type not in ("review", "pre-pr", "attack"):
         # A faster model of another quota pool must not jump the owner's pool order.
-        pool = next(p for p in (HELIUM, NEON, ASTRA) if ladder[i] in p)
+        pool = next(p for p in (HELIUM, NEON, SOL, ASTRA) if ladder[i] in p)
         i = min((x for x in costs if ladder[x] in pool), key=costs.get)
         why.append(f"estimated {costs[i]:.1f} min/clean pass")
     print(f"route: {ladder[i]} ({'; '.join(why)})")
