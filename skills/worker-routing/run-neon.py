@@ -65,8 +65,12 @@ def failed(name, message):
 
 
 def launch(name, checkout, report, tier):
+    job_env = checkout.parent / "env"  # m1-job.sh writes it; Herdr does not pass this process's environment on
+    load, log = [], []
+    if checkout.name == "wt" and job_env.is_file():
+        load, log = ["sh", "-c", '. "$0" && exec "$@"', str(job_env)], ["--log-file", str(checkout.parent / "agy.log")]
     started = hc("run", "--bg", "--no-notify", "--no-parent", "--name", name, "--label", f"report={digest(report)}", "--label", f"tier={tier}", "--label", "brief=pending", "--cwd", str(checkout),
-                 "agy", "--model", MODELS[tier], "--mode", "accept-edits", "--sandbox")
+                 *load, "agy", "--model", MODELS[tier], "--mode", "accept-edits", "--sandbox", *log)
     if started.returncode:
         sys.exit(f"run-neon: Herdr did not start {tier}: {started.stderr or started.stdout}")
     subprocess.Popen([sys.executable, __file__, "--close-abandoned", name, str(report)], start_new_session=True,

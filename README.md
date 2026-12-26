@@ -28,7 +28,7 @@ ln -sfn ~/Projects/shipmaster/skills/attack-round ~/.claude/skills/attack-round
 mkdir -p ~/.codex/skills
 ln -sfn ~/Projects/shipmaster/skills/device-design ~/.claude/skills/device-design
 ln -sfn ~/Projects/shipmaster/skills/device-design ~/.codex/skills/device-design
-ln -sf ~/Projects/shipmaster/skills/worker-routing/{SKILL.md,m1air.md,perf.py,live-check.sh,run-agy-print.py,run-external.sh,run-neon.py,usage.py} ~/.claude/skills/worker-routing/
+ln -sf ~/Projects/shipmaster/skills/worker-routing/{SKILL.md,m1air.md,m1-job.sh,perf.py,live-check.sh,run-agy-print.py,run-external.sh,run-neon.py,usage.py} ~/.claude/skills/worker-routing/
 ln -sf ~/Projects/shipmaster/agents/*.md ~/.claude/agents/
 touch ~/.claude/skills/worker-routing/agent-performance-log.jsonl
 ```
