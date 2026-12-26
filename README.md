@@ -2,8 +2,8 @@
 
 Claude Code skills for routing workers from a performance log and reviewing changes. Claude or Codex orchestrates. Claude gives final merge approval.
 
-- **attack-round**, under either orchestrator, runs agy (Helium, on trial) when available on each code PR round alongside Claude's `merge-reviewer` until triage keeps no findings from a round, with another model when agy is unavailable.
-- **worker-routing** picks a tier for each task and records worker outcomes. Sol 6.2 Medium is the default worker, then Opus 5.6 Medium, then Opus 5.6 High. Sonnet 5.6 High leads reviews. Sonnet 5.6 Medium takes mechanical work. Astra Medium builds frontend and checks every visible or audible change: a phone app live on the simulator, the rest from a clip. Helium does pre-PR reviews, checks facts and attacks. Neon audits.
+- **attack-round**, under either orchestrator, runs agy (Neon Medium) when available on each code PR round alongside Claude's `merge-reviewer` until triage keeps no findings from a round, with another model when agy is unavailable.
+- **worker-routing** picks a tier for each task and records worker outcomes. Astra 6.3 Medium is the default worker, then Opus 5.6 Medium, then Opus 5.6 High. Opus 5.6 Medium does the final review. Sonnet 5.6 Medium takes mechanical work. Astra Medium also builds frontend and checks every visible or audible change: a phone app live on the simulator, the rest from a clip. Neon Medium does pre-PR reviews and attacks. Neon also audits. Helium checks facts.
 
 ## worker-routing
 

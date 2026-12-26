@@ -1,6 +1,6 @@
 ---
 name: sonnet-high
-description: Sonnet at high effort. First reviewer. Escalate to opus-medium. PR reviews go to merge-reviewer.
+description: Sonnet at high effort. Takes over the review before a pull request when Neon fails. Escalate to opus-medium. PR reviews go to merge-reviewer.
 model: claude-sonnet-5-6
 effort: high
 tools: Read, Grep, Glob, Bash, Edit, Write, Skill, Monitor, TaskStop, StructuredOutput, mcp__savvy-progress__step

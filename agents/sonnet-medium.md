@@ -1,6 +1,6 @@
 ---
 name: sonnet-medium
-description: Sonnet at medium effort. Mechanical work below complexity 2. Escalate to Sol 6.2 Medium through worker-routing. PR reviews go to merge-reviewer.
+description: Sonnet at medium effort. Mechanical work below complexity 2. Escalate to Astra 6.3 Medium through worker-routing. PR reviews go to merge-reviewer.
 model: claude-sonnet-5-6
 effort: medium
 tools: Read, Grep, Glob, Bash, Edit, Write, Skill, Monitor, TaskStop, StructuredOutput, mcp__savvy-progress__step

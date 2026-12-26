@@ -27,12 +27,12 @@ class Routing(unittest.TestCase):
         self.assertTrue(self.route('frontend','--orchestrator','codex').startswith('route: astra-medium'))
         self.assertTrue(self.route('media-check','--orchestrator','codex').startswith('route: astra-medium'))
         self.assertTrue(self.route('coding','--orchestrator','codex').startswith('route: none'))
-        self.assertTrue(self.route('review','--orchestrator','codex','--only','neon-high').startswith('route: none'))
-        self.assertTrue(self.route('review','--orchestrator','codex').startswith('route: sonnet-high'))
+        self.assertTrue(self.route('review','--orchestrator','codex','--only','neon-medium').startswith('route: none'))
+        self.assertTrue(self.route('review','--orchestrator','codex').startswith('route: opus-medium'))
         self.assertTrue(self.route('coding','--orchestrator','codex','--only','opus-high').startswith('route: none'))
         self.assertTrue(self.route('fact-check','--orchestrator','codex').startswith('route: helium-high'))
         self.assertTrue(self.route('fact-check','--orchestrator','codex','--after','helium-high','neon-high').startswith('route: none'))
-        self.assertTrue(self.route('pre-pr','--orchestrator','codex','--after','helium-high','neon-high').startswith('route: sonnet-high'))
+        self.assertTrue(self.route('pre-pr','--orchestrator','codex').startswith('route: neon-medium'))
     def test_time_to_acceptance(self):
         for _ in range(5):
             self.add('medium','--wall-min','20')
@@ -58,11 +58,11 @@ class Routing(unittest.TestCase):
         row=self.add('medium','--events',str(events))
         self.assertIsNotNone(row['wall_min'])
     def test_attack_respects_allowed_pairs(self):
-        self.assertTrue(self.route('attack','--orchestrator','claude').startswith('route: helium-high'))
-        self.assertTrue(self.route('attack','--orchestrator','claude','--after','helium-high').startswith('route: neon-high'))
+        self.assertTrue(self.route('attack','--orchestrator','claude').startswith('route: neon-medium'))
+        self.assertTrue(self.route('attack','--orchestrator','claude','--after','neon-medium').startswith('route: sonnet-high'))
         self.assertTrue(self.route('attack','--orchestrator','claude','--only','opus-high').startswith('route: opus-high'))
     def test_codex_attacks_fall_back_to_claude_like_claude_does(self):
         for orchestrator in ('claude','codex'):
             with self.subTest(orchestrator=orchestrator):
-                self.assertTrue(self.route('attack','--orchestrator',orchestrator).startswith('route: helium-high'))
-                self.assertTrue(self.route('attack','--orchestrator',orchestrator,'--after','helium-high','neon-high').startswith('route: sonnet-high'))
+                self.assertTrue(self.route('attack','--orchestrator',orchestrator).startswith('route: neon-medium'))
+                self.assertTrue(self.route('attack','--orchestrator',orchestrator,'--after','neon-medium').startswith('route: sonnet-high'))
