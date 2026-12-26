@@ -92,12 +92,13 @@ class RunNeon(unittest.TestCase):
         (self.home / "job" / "env").write_text('export TMPDIR="/the job/tmp"\n')
         self.run_neon(IDLE, DONE)
         agy = self.home / "agy"
-        agy.write_text('#!/bin/sh\necho "$TMPDIR $1"\n')
+        agy.write_text('#!/bin/sh\necho "$TMPDIR $*"\n')
         agy.chmod(0o755)
         command = self.calls("run")[0]
         worker = subprocess.run(command[command.index("--cwd") + 2:], capture_output=True, text=True,
                                 env={**os.environ, "PATH": f"{self.home}:{os.environ['PATH']}"})
-        self.assertEqual(worker.stdout, "/the job/tmp --model\n", worker.stderr)
+        self.assertTrue(worker.stdout.startswith("/the job/tmp --model "), worker.stderr)
+        self.assertIn(f"--log-file {self.home}/job/agy.log", worker.stdout)
 
     def test_another_tier_does_not_join_a_live_session_and_take_its_report(self):
         self.run_neon(IDLE, blocked("Approve Bash: npm ci"), tier=("helium-high",))

@@ -6,12 +6,12 @@ Before dispatch, run `hc server status` and `hc exec --on m1air 'hostname; comma
 
 ## One folder for each job (owner, 2026-12-26)
 
-The m1air has no external disk. A job leaves nothing there except simulators, which later jobs use again.
+The m1air has no external disk. A job leaves only simulators, which later jobs use again, and its lines in the shared settings and history files of the tools.
 
-- Start each job with `ssh m1air '~/.claude/skills/worker-routing/m1-job.sh new <worker> [<repo> <ref>]'`. It prints `<job>`, which is `/Users/Juan/Projects/m1-jobs/<worker>`. With a repo, the code is in `<job>/wt`.
+- Start each job with `ssh m1air '~/.claude/skills/worker-routing/m1-job.sh new <worker> [<repo> <ref>]'`. It prints `<job>`, which is `/Users/Juan/Projects/m1-jobs/<worker>`. With a repo, the code is in `<job>/wt` on the branch `m1/<worker>`. Use only small letters, digits and `-` in `<worker>`.
 - Put the brief, clips, log and report in `<job>`. The commands below load `<job>/env`, which keeps temporary files and the npm and Gradle caches in `<job>`.
 - Say in each brief: "Write files only in this job's folder. Give xcodebuild `-derivedDataPath $TMPDIR/DerivedData`. Use a simulator that exists. Shut it down when you finish."
-- End each job, also one that failed: push its branch, read its report and its ktok, close its session, then run `ssh m1air '~/.claude/skills/worker-routing/m1-job.sh end <worker>'`. Exit 3 means that work is not on the remote and nothing was removed. Push it, or ask the owner before you discard it.
+- End each job, also one that failed: push its branch, read its report and its ktok, close its session, copy each file you must keep to this Mac, then run `ssh m1air '~/.claude/skills/worker-routing/m1-job.sh end <worker>'`. It also deletes the session records that Claude and agy keep of the job. Exit 3 means that work is not on the remote and nothing was removed. For a `LEFT` line, remove what it names. Push it, or ask the owner before you discard it.
 - `new` also removes each job that had no file change for 24 hours. It prints `KEPT` for one with work that is not on the remote. Tell the owner about it.
 
 ## Run a worker
