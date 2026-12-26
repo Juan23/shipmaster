@@ -1,6 +1,6 @@
 ---
 name: opus-medium
-description: Opus at medium effort. Default worker. Escalate to opus-high. PR reviews go to merge-reviewer.
+description: Opus at medium effort. Takes over when Sol stalls, and starts design, architecture and money work. Escalate to opus-high. PR reviews go to merge-reviewer.
 model: claude-opus-5-6
 effort: medium
 tools: Read, Grep, Glob, Bash, Edit, Write, Skill, Monitor, TaskStop, StructuredOutput, mcp__savvy-progress__step
