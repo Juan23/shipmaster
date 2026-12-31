@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """Live quota left for the Codex (Astra) and agy (Gemini) tiers, with a dispatch verdict for each.
 
-Neither keeps a floor: the owner lets Codex (2026-12-17) and agy run their windows to empty."""
+Codex keeps a floor (owner, 2026-12-31): no new task at the soft limit, and run-external.sh stops a running worker at the hard limit.
+agy runs its windows to empty. `--codex-spent` exits 0 only when Codex is at its hard limit."""
 import json, re, subprocess, sys, threading
 from datetime import datetime, timezone
 
 
-def verdict(left):
-    return "ok" if left > 0 else "skip"
+# % left
+CODEX_SOFT = 14
+CODEX_HARD = 10
+
+
+def verdict(left, floor=0):
+    return "ok" if left > floor else "skip"
 
 
 def tightest(limits):
@@ -71,6 +77,7 @@ def agy():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--test"]:
         assert [verdict(x) for x in (100, 13, 6, 1, 0)] == ["ok", "ok", "ok", "ok", "skip"]
+        assert [verdict(x, CODEX_SOFT) for x in (100, 15, 14, 10, 0)] == ["ok", "ok", "skip", "skip", "skip"]
         light = {"usedPercent": 10, "resetsAt": 0, "windowDurationMins": 300}
         heavy = {"usedPercent": 85, "resetsAt": 3600, "windowDurationMins": 10080}
         assert tightest({"primary": dict(heavy, usedPercent=0), "secondary": None}) == (100, "1970-01-01T01:00:00+00:00", "weekly")
@@ -105,9 +112,11 @@ if __name__ == "__main__":
                 continue
             raise AssertionError(f"read as ok: {broken!r}")
         sys.exit(print("ok"))
-    for name, read in (("codex", codex), ("agy", agy)):
+    if sys.argv[1:] == ["--codex-spent"]:
+        sys.exit(codex()[0] > CODEX_HARD)
+    for name, read, floor in (("codex", codex, CODEX_SOFT), ("agy", agy, 0)):
         try:
             left, resets = read()
-            print(f"{name}\t{left}% left\t{verdict(left)}\tresets {resets}")
+            print(f"{name}\t{left}% left\t{verdict(left, floor)}\tresets {resets}")
         except Exception as e:  # one quota source down must not hide the other
             print(f"{name}\tunknown\tskip\t{e}")
