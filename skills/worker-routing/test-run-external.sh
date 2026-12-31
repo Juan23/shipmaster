@@ -31,4 +31,23 @@ pgrep -f "sleep 42.5" >/dev/null && fail "stopping the wrapper left the command 
 grep -q "run-external: stopped by signal" "$T/stopped.log" && pass "a deliberate stop is recorded in the log" || fail "a stop left no record in the log"
 
 
+# A fake Codex account with $LEFT percent left, and a worker that needs 6 seconds.
+mkdir "$T/quota"; cat > "$T/quota/codex" <<'FAKE'
+#!/bin/sh
+[ "$1" = exec ] && { sleep 6; exit 0; }
+[ "$LEFT" = unknown ] && exit 1
+echo "{\"id\": 2, \"result\": {\"rateLimits\": {\"primary\": {\"usedPercent\": $((100 - LEFT)), \"resetsAt\": 0, \"windowDurationMins\": 10080}}}}"
+FAKE
+chmod +x "$T/quota/codex"
+quota_run() { LEFT=$1 RUN_EXTERNAL_UNIT=1 PATH="$T/quota:$PATH" "$RUN" "$T/quota.log" 60 "${@:2}"; }
+quota_run 10 codex exec; code=$?
+[ "$code" = 125 ] && grep -q "Codex quota" "$T/quota.log" && pass "a Codex worker is stopped with 125 at the hard limit" || fail "10% left gave exit $code"
+quota_run 11 codex exec; code=$?
+[ "$code" = 0 ] && pass "a running Codex worker may finish below the soft limit" || fail "11% left gave exit $code"
+quota_run unknown codex exec; code=$?
+[ "$code" = 0 ] && pass "an unreadable quota does not stop a worker" || fail "unknown quota gave exit $code"
+quota_run 5 sleep 5; code=$?
+[ "$code" = 0 ] && pass "the Codex quota does not stop other commands" || fail "another command gave exit $code"
+
+
 echo; [ "$FAILS" = 0 ] && echo "ALL PASSED" || { echo "$FAILS FAILED"; exit 1; }
