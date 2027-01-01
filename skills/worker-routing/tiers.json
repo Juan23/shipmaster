@@ -1,3 +1,4 @@
 {
+  "default_worker": "opus-medium",
   "enabled": ["helium-high", "neon-medium", "neon-high", "astra-medium", "astra-high", "sonnet-medium", "sonnet-high", "opus-medium", "opus-high"]
 }

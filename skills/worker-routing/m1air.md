@@ -25,11 +25,11 @@ The m1air has no external disk. A job leaves only simulators, which later jobs u
 - Wait with `hc wait m1air/<worker> --timeout 540` in a foreground Bash call with the Bash `timeout` set to 600000, repeated while it is `working`. `blocked`: `hc read m1air/<worker>` and answer the dialog. Approve a command only when the task needs it and it stays in the worktree.
 - Read the reply with `hc file read --on m1air <job>/report.md`. At the end, `hc kill m1air/<worker>` and `hc rm m1air/<worker>`, then end the job.
 - For Astra, follow these steps.
-  1. For a media check, put only the clip and its sound files in `<job>/clip`. For a build, in step 2 use `<job>/wt` in place of `<job>/clip` and `--sandbox workspace-write -c sandbox_workspace_write.network_access=true` in place of `--sandbox read-only --skip-git-repo-check`. Write the brief to a file here. Copy it to the m1air with `scp <brief file> m1air:<job>/brief.md`.
+  1. For a media check, put only the clip and its sound files in `<job>/clip`. For a build, in step 2 use `<job>/wt` in place of `<job>/clip` and `--sandbox workspace-write -c sandbox_workspace_write.network_access=true` in place of `--sandbox read-only --skip-git-repo-check`, and leave out `MEDIA_CHECK=1`. Write the brief to a file here. Copy it to the m1air with `scp <brief file> m1air:<job>/brief.md`.
   2. Start this Bash call here in the background. With `-tt`, stopping the call here also stops the run on the m1air.
 
      ```bash
-     ssh -tt m1air "zsh -lc 'test -s <job>/brief.md && . <job>/env && cd <job>/clip && ~/.claude/skills/worker-routing/run-external.sh <job>/log 30 codex exec --ephemeral -m gpt-6.3-astra -c model_reasoning_effort=<effort> --sandbox read-only --skip-git-repo-check -C <job>/clip -o <job>/report.md --json -- \"\$(cat <job>/brief.md)\"'"
+     ssh -tt m1air "zsh -lc 'test -s <job>/brief.md && . <job>/env && cd <job>/clip && MEDIA_CHECK=1 ~/.claude/skills/worker-routing/run-external.sh <job>/log 30 codex exec --ephemeral -m gpt-6.3-astra -c model_reasoning_effort=<effort> --sandbox read-only --skip-git-repo-check -C <job>/clip -o <job>/report.md --json -- \"\$(cat <job>/brief.md)\"'"
      ```
 
   3. When the call ends, read the report with `ssh m1air 'cat <job>/report.md'`. Astra ktok is the sum of `input_tokens` and `output_tokens` over the `turn.completed` events in the log, in thousands: `grep` only those lines.

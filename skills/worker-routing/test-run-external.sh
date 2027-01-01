@@ -44,6 +44,14 @@ quota_run 10 codex exec; code=$?
 [ "$code" = 125 ] && grep -q "Codex quota" "$T/quota.log" && pass "a Codex worker is stopped with 125 at the hard limit" || fail "10% left gave exit $code"
 quota_run 11 codex exec; code=$?
 [ "$code" = 0 ] && pass "a running Codex worker may finish below the soft limit" || fail "11% left gave exit $code"
+MEDIA_CHECK=1 quota_run 1 codex exec; code=$?
+[ "$code" = 0 ] && pass "a media check runs on below the hard limit" || fail "a media check with 1% left gave exit $code"
+printf '#!/bin/sh\nexit 1\n' > "$T/quota/agy"; chmod +x "$T/quota/agy"
+verdicts() { LEFT=$1 PATH="$T/quota:$PATH" python3 "$HERE/usage.py" | awk -F'\t' '/^codex/ {printf "%s=%s ", $1, $3}'; }
+for want in "15 ok ok" "14 skip ok" "1 skip ok" "0 skip skip"; do
+  read -r left work media <<< "$want"; got=$(verdicts "$left")
+  [ "$got" = "codex=$work codex-media-check=$media " ] && pass "with $left% left: other work $work, media check $media" || fail "$left% left gave: $got"
+done
 quota_run unknown codex exec; code=$?
 [ "$code" = 0 ] && pass "an unreadable quota does not stop a worker" || fail "unknown quota gave exit $code"
 quota_run 5 sleep 5; code=$?

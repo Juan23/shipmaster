@@ -3,7 +3,7 @@
 Claude Code skills for routing workers from a performance log and reviewing changes. Claude or Codex orchestrates. Claude gives final merge approval.
 
 - **attack-round**, under either orchestrator, runs agy (Neon Medium) when available on each code PR round alongside Claude's `merge-reviewer` until triage keeps no findings from a round, with another model when agy is unavailable.
-- **worker-routing** picks a tier for each task and records worker outcomes. Astra 6.3 Medium is the default worker, then Opus 5.6 Medium, then Opus 5.6 High. Opus 5.6 Medium does the final review. Sonnet 5.6 Medium takes mechanical work. Astra Medium also builds frontend and checks every visible or audible change: a phone app live on the simulator, the rest from a clip. Neon Medium does pre-PR reviews and attacks. Neon also audits. Helium checks facts.
+- **worker-routing** picks a tier for each task and records worker outcomes. Opus Medium is the default worker, then Opus High; `default_worker` in tiers.json changes it. Opus 5.6 Medium does the final review. Sonnet 5.6 Medium takes mechanical work. Astra Medium checks every visible or audible change: a phone app live on the simulator, the rest from a clip. Neon Medium does pre-PR reviews and attacks. Neon also audits. Helium checks facts.
 - **device-design** points front-end work to the live Apple and Google design guidelines.
 
 ## worker-routing
@@ -15,7 +15,7 @@ python3 ~/.claude/skills/worker-routing/perf.py route --orchestrator claude --ty
 python3 ~/.claude/skills/worker-routing/perf.py stats
 ```
 
-Configure available model and effort pairs in [tiers.json](skills/worker-routing/tiers.json). Follow the [routing guide](skills/worker-routing/SKILL.md) for quotas, roles, evidence and timing.
+Configure the default worker and the available model and effort pairs in [tiers.json](skills/worker-routing/tiers.json). Follow the [routing guide](skills/worker-routing/SKILL.md) for quotas, roles, evidence and timing.
 
 The log has one JSON line per worker, per rework and per attacker round, and is shared by every project on the machine: `~/.claude/skills/worker-routing/agent-performance-log.jsonl`. It never goes in this repo, and `.gitignore` blocks it if it ends up here.
 

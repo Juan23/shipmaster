@@ -5,8 +5,9 @@ class Routing(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.log=pathlib.Path(tmp.name)/'log'
         self.log.touch()
+        self.script = pathlib.Path(__file__).with_name('perf.py')
     def cli(self,*args,fail=False):
-        p=subprocess.run([sys.executable,str(pathlib.Path(__file__).with_name('perf.py')),'--log',str(self.log),*args],capture_output=True,text=True)
+        p=subprocess.run([sys.executable,str(self.script),'--log',str(self.log),*args],capture_output=True,text=True)
         self.assertEqual(p.returncode!=0,fail,p.stderr+p.stdout)
         return p.stdout
     def add(self,effort='medium',*more):
@@ -24,15 +25,39 @@ class Routing(unittest.TestCase):
     def route(self,kind,*args):
         return self.cli('route','--complexity','3','--type',kind,*args).splitlines()[0]
     def test_roles(self):
-        self.assertTrue(self.route('frontend','--orchestrator','codex').startswith('route: astra-medium'))
         self.assertTrue(self.route('media-check','--orchestrator','codex').startswith('route: astra-medium'))
-        self.assertTrue(self.route('coding','--orchestrator','codex').startswith('route: none'))
+        for kind in ('coding', 'cleanup', 'bug-diagnosis', 'harness-build', 'frontend'):
+            self.assertEqual(self.route(kind, '--orchestrator', 'codex').split()[1], 'opus-medium')
+            self.assertEqual(self.route(kind, '--orchestrator', 'codex', '--after', 'opus-medium').split()[1], 'none')
         self.assertTrue(self.route('review','--orchestrator','codex','--only','neon-medium').startswith('route: none'))
         self.assertTrue(self.route('review','--orchestrator','codex').startswith('route: opus-medium'))
         self.assertTrue(self.route('coding','--orchestrator','codex','--only','opus-high').startswith('route: none'))
         self.assertTrue(self.route('fact-check','--orchestrator','codex').startswith('route: helium-high'))
         self.assertTrue(self.route('fact-check','--orchestrator','codex','--after','helium-high','neon-high').startswith('route: none'))
         self.assertTrue(self.route('pre-pr','--orchestrator','codex').startswith('route: neon-medium'))
+    def set_default_worker(self, name):
+        script = self.log.with_name('perf.py')
+        script.write_bytes(self.script.read_bytes())
+        config = json.loads(self.script.with_name('tiers.json').read_text())
+        script.with_name('tiers.json').write_text(json.dumps({**config, 'default_worker': name}))
+        self.script = script
+
+    def test_astra_builds_only_when_it_is_the_default_worker(self):
+        self.set_default_worker('astra-medium')
+        for orchestrator in ('claude', 'codex'):
+            for kind in ('coding', 'cleanup', 'bug-diagnosis', 'harness-build', 'frontend'):
+                with self.subTest(orchestrator=orchestrator, kind=kind):
+                    args = (kind, '--orchestrator', orchestrator)
+                    self.assertEqual(self.route(*args).split()[1], 'astra-medium')
+                    self.assertEqual(self.route(*args, '--after', 'astra-medium').split()[1], 'opus-medium')
+        for kind in ('design', 'merge', 'device-run', 'harness-fix'):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.route(kind, '--orchestrator', 'claude').split()[1], 'opus-medium')
+
+    def test_a_misspelled_default_worker_stops_the_route(self):
+        self.set_default_worker('astra-medum')
+        self.cli('route', '--complexity', '3', '--type', 'coding', fail=True)
+
     def test_time_to_acceptance(self):
         for _ in range(5):
             self.add('medium','--wall-min','20')
