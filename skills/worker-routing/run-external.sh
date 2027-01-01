@@ -18,7 +18,7 @@ stop_group() { kill -TERM -- "-$PID" 2>/dev/null; perl -e 'select(undef,undef,un
 trap 'echo "run-external: stopped by signal, stopping process group $PID" >> "$LOG"; stop_group; exit 143' TERM HUP INT  # a stopped wrapper must not leave the worker editing the worktree
 while kill -0 "$PID" 2>/dev/null; do
   perl -e 'select(undef,undef,undef,1)'
-  AGE=$(( $(date +%s) - $(stat -f %m "$LOG") ))
+  AGE=$(( $(date +%s) - $(stat -c %Y "$LOG" 2>/dev/null || stat -f %m "$LOG") ))  # Linux first: there, `stat -f` prints other data before it fails
   if [ "$STALL" -gt 0 ] && [ "$AGE" -ge "$STALL" ] && kill -0 "$PID" 2>/dev/null; then
     echo "run-external: no output for $AGE s, stopping process group $PID" >> "$LOG"
     stop_group
