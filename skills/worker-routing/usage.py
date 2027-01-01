@@ -2,6 +2,7 @@
 """Live quota left for the Codex (Astra) and agy (Gemini) tiers, with a dispatch verdict for each.
 
 Codex keeps a floor (owner, 2026-12-31): no new task at the soft limit, and run-external.sh stops a running worker at the hard limit.
+An Astra media check has no floor (owner, 2026-12-31): the `codex-media-check` line gives its verdict.
 agy runs its windows to empty. `--codex-spent` exits 0 only when Codex is at its hard limit."""
 import json, re, subprocess, sys, threading
 from datetime import datetime, timezone
@@ -118,5 +119,7 @@ if __name__ == "__main__":
         try:
             left, resets = read()
             print(f"{name}\t{left}% left\t{verdict(left, floor)}\tresets {resets}")
+            if name == "codex":
+                print(f"codex-media-check\t{left}% left\t{verdict(left)}\tresets {resets}")
         except Exception as e:  # one quota source down must not hide the other
             print(f"{name}\tunknown\tskip\t{e}")

@@ -17,7 +17,7 @@ RUN=$LOG.run; mkdir -p "$RUN"
 M=mcp_servers.maestro
 APPROVALS=()
 for tool in take_screenshot inspect_screen run cheat_sheet; do APPROVALS+=(-c "$M.tools.$tool.approval_mode=\"approve\""); done
-exec "$(dirname "$0")/run-external.sh" "$LOG" 5 codex exec -m gpt-6.3-astra -c model_reasoning_effort=medium \
+MEDIA_CHECK=1 exec "$(dirname "$0")/run-external.sh" "$LOG" 5 codex exec -m gpt-6.3-astra -c model_reasoning_effort=medium \
   --sandbox read-only --skip-git-repo-check -C "$RUN" \
   -c "$M.command=\"$MAESTRO/maestro/bin/maestro\"" -c "$M.args=[\"--device\",\"$UDID\",\"mcp\",\"--no-viewer\",\"--working-dir\",\"$RUN\"]" \
   -c "$M.env={JAVA_HOME=\"$JAVA\",MAESTRO_OPTS=\"-Duser.home=$MAESTRO/home\",MAESTRO_CLI_NO_ANALYTICS=\"1\",PATH=\"$JAVA/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin\"}" \

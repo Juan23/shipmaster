@@ -133,8 +133,8 @@ def stats(rows, a):
             print(f"  {t:34}{len(v):>7}{found:>7}{real:>6}{pct:>7}{sum(r['unique'] for r in v):>8}{real / len(v):>12.1f}")
 
 
-# Owner rule (2026-12-26): Astra 6.3 Medium is the default worker, then Opus 5.6 Medium, then Opus 5.6 High. Neon Medium does pre-PR reviews and attacks, Opus 5.6 Medium the final review. Sonnet 5.6 Medium takes mechanical work. Neon never builds.
-# Owner rule (2026-12-25): Astra Medium builds frontend and does every media check.
+# Owner rule (2027-01-01): `default_worker` in tiers.json builds first under both orchestrators, then Opus. Neon never builds.
+# Owner rule (2027-01-01): Astra does every media check, and builds only when it is the default worker.
 # Owner rule (2026-12-19): Helium takes fact checks under both orchestrators. It is not in the NEON pool, so a faster Neon cannot take them back.
 HELIUM = ["helium-high"]
 NEON = ["neon-medium", "neon-high"]
@@ -142,7 +142,7 @@ CLAUDE = ["sonnet-medium", "sonnet-high", "opus-medium", "opus-high"]
 REVIEWERS = CLAUDE[1:]
 OPUS = CLAUDE[2:]
 # Astra's sandbox blocks writes outside the checkout, so merges, device runs and harness fixes stay on Opus. So does design.
-ASTRA_TYPES = ("cleanup", "coding", "bug-diagnosis", "harness-build", "audit")
+BUILD_TYPES = ("cleanup", "coding", "bug-diagnosis", "harness-build", "frontend")
 ASTRA = ["astra-medium", "astra-high"]
 TIERS = HELIUM + NEON + CLAUDE + ASTRA
 ATTACKERS = HELIUM + NEON + REVIEWERS
@@ -157,14 +157,20 @@ def row_tier(r):
 
 def ladder_for(a, tried):
     with open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "tiers.json")) as config:
-        enabled = set(json.load(config)["enabled"])
-    if enabled - set(TIERS):
-        sys.exit(f"unknown tiers: {enabled - set(TIERS)}")
+        tiers = json.load(config)
+    enabled, default = set(tiers["enabled"]), tiers["default_worker"]
+    unknown = (enabled | {default}) - set(TIERS)
+    if unknown:
+        sys.exit(f"unknown tiers: {unknown}")
     if a.only:
         enabled.intersection_update(a.only)
     claude = a.orchestrator == "claude"
     mechanical = ["sonnet-medium"] if a.complexity < 2 else []
-    workers = mechanical + (["astra-medium"] if a.type in ASTRA_TYPES else []) + OPUS if claude else []
+    builders = [default] + [x for x in OPUS if x != default]
+    if claude:
+        workers = mechanical + (builders if a.type in BUILD_TYPES else OPUS)
+    else:  # Opus Medium is the only Claude tier that may build for Codex
+        workers = [x for x in builders if x == "opus-medium" or x not in CLAUDE] if a.type in BUILD_TYPES else []
     if a.type == "review":
         ladder = OPUS
     elif a.type == "fact-check":
@@ -173,8 +179,6 @@ def ladder_for(a, tried):
         ladder = ["neon-medium"] + REVIEWERS
     elif a.type == "media-check":
         ladder = ["astra-medium"]  # only Astra reads video and audio
-    elif a.type == "frontend":
-        ladder = ["astra-medium"] + workers
     else:
         ladder = (NEON if a.type == "audit" else []) + workers
     return [x for x in ladder if x in enabled and x not in tried]

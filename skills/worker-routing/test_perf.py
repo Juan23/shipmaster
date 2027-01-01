@@ -17,7 +17,6 @@ def row(model, effort, type_="coding", c=3):
 
 REVIEWERS = ["sonnet-high", "opus-medium", "opus-high"]
 OPUS = ["opus-medium", "opus-high"]
-BUILDERS = ["astra-medium"] + OPUS
 NEON = ["neon-medium", "neon-high"]
 RETIRED = ["haiku-high", "haiku-medium", "haiku-xhigh", "opus-xhigh", "astra-xhigh",
            "sol-medium", "sol-high", "sol-xhigh",
@@ -49,12 +48,8 @@ class Route(unittest.TestCase):
     def test_design_and_sandbox_limited_workers_start_with_opus(self):
         self.assert_worker_ladder(["design", "merge", "device-run", "harness-fix"], OPUS)
 
-    def test_frontend_starts_with_astra_medium_then_claude(self):
-        self.assert_worker_ladder(["frontend"], ["astra-medium"] + OPUS)
-        self.assert_route_ladder("frontend", 1.5, ["astra-medium", "sonnet-medium"] + OPUS + ["none"])
-
     def test_mechanical_work_starts_with_sonnet_medium_but_a_review_never_does(self):
-        self.assert_route_ladder("coding", 1.9, ["sonnet-medium"] + BUILDERS + ["none"])
+        self.assert_route_ladder("coding", 1.9, ["sonnet-medium"] + OPUS + ["none"])
         for type_ in ("pre-pr", "attack"):
             self.assertEqual(routed([], type_, 1, after=["neon-medium"]), "sonnet-high")
         self.assertEqual(routed([dict(row("sonnet", "medium", c=1), wall_min=5)] * 5, "coding", 1), "sonnet-medium")
@@ -67,11 +62,11 @@ class Route(unittest.TestCase):
         timed = [dict(row("astra", "medium", "media-check", 2), wall_min=5)] * 5
         self.assertEqual(routed(timed, "media-check", 2), "astra-medium")
 
-    def test_builders_start_with_astra_medium_then_opus_and_never_neon(self):
-        self.assert_worker_ladder(["cleanup", "coding", "bug-diagnosis", "harness-build"], BUILDERS)
+    def test_builders_start_with_opus_medium_and_never_neon(self):
+        self.assert_worker_ladder(["cleanup", "coding", "bug-diagnosis", "harness-build", "frontend"], OPUS)
 
-    def test_audits_spend_neon_then_astra_then_opus(self):
-        self.assert_worker_ladder(["audit"], NEON + BUILDERS)
+    def test_audits_spend_neon_then_opus(self):
+        self.assert_worker_ladder(["audit"], NEON + OPUS)
 
     def test_fact_checks_spend_helium_then_neon_then_opus(self):
         self.assert_worker_ladder(["fact-check"], ["helium-high", "neon-high"] + OPUS)
@@ -85,7 +80,7 @@ class Route(unittest.TestCase):
         self.assertEqual(routed(slow_helium + fast_neon, "fact-check", 3), "helium-high")
 
     def test_workers_skip_only_the_tried_tiers(self):
-        self.assertEqual(routed([], "coding", 3, after=["astra-medium", "opus-high"]), "opus-medium")
+        self.assertEqual(routed([], "coding", 3, after=["opus-high"]), "opus-medium")
         self.assertEqual(routed([], "design", 3, after=["opus-medium"]), "opus-high")
 
     def test_final_review_starts_with_opus_medium_at_every_complexity(self):
@@ -103,10 +98,8 @@ class Route(unittest.TestCase):
         self.assertEqual(perf.row_tier(old[0]), "opus-5.5-medium")
 
     def test_a_weak_default_escalates_to_the_next_tier(self):
-        weak_astra = [dict(row("astra", "medium"), outcome="fail")] * 2
         weak_opus = [dict(row("opus", "medium"), outcome="fail")] * 2
-        self.assertEqual(routed(weak_astra, "coding", 3), "opus-medium")
-        self.assertEqual(routed(weak_astra + weak_opus, "coding", 3), "opus-high")
+        self.assertEqual(routed(weak_opus, "coding", 3), "opus-high")
 
     def test_cli_accepts_retired_names_and_ignores_them(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -114,7 +107,7 @@ class Route(unittest.TestCase):
             open(log, "w").close()
             result = cli(log, "route", "--type", "coding", "--complexity", "2", "--after", *RETIRED, "opus-low")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(result.stdout.startswith("route: astra-medium "), result.stdout)
+        self.assertTrue(result.stdout.startswith("route: opus-medium "), result.stdout)
 
     def test_cli_accepts_frontend_and_all_live_worker_tiers(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -124,12 +117,12 @@ class Route(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(result.stdout.startswith("route: none "), result.stdout)
 
-    def test_a_run_the_environment_stopped_does_not_count_against_astra(self):
-        stopped = dict(row("astra", "medium"), outcome="fail", blocker="env")
-        self.assertEqual(routed([stopped] * 2, "coding", 3), "astra-medium")
+    def test_a_run_the_environment_stopped_does_not_count_against_the_default(self):
+        stopped = dict(row("opus", "medium"), outcome="fail", blocker="env")
+        self.assertEqual(routed([stopped] * 2, "coding", 3), "opus-medium")
 
     def test_attack_rows_are_no_route_evidence(self):
-        self.assertEqual(routed([attack_row("astra-medium", 3, 2, 1)], "coding", 3), "astra-medium")
+        self.assertEqual(routed([attack_row("opus-medium", 3, 2, 1)], "coding", 3), "opus-medium")
 
     def test_rows_key_to_their_tiers(self):
         self.assertEqual(perf.tier(f"{perf.MODELS['sol']}/high"), "sol-high")
